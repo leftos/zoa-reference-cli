@@ -6,15 +6,15 @@ from .airways import AirwayFix, AirwaySearchResult, FixAirwaysResult
 from .atis import AtisInfo
 from .charts import ChartMatch
 from .cifp import CifpProcedureDetail, FixUsesResult, ProcedureLeg
-from .descent import DescentResult, DescentMode, FixDescentResult
-from .icao import AirlineSearchResult, AirportSearchResult, AircraftSearchResult
+from .descent import DescentMode, DescentResult, FixDescentResult
+from .icao import AircraftSearchResult, AirlineSearchResult, AirportSearchResult
 from .mea import MeaResult
+from .metar import MetarInfo
 from .navaids import NavaidSearchResult
 from .positions import PositionSearchResult
 from .procedures import ProcedureMatch
 from .routes import RouteSearchResult
-from .metar import MetarInfo
-from .scratchpads import ScratchpadResult, ScratchpadFacility
+from .scratchpads import ScratchpadFacility, ScratchpadResult
 
 
 def print_table_header(title: str, header: str) -> None:
@@ -85,7 +85,12 @@ def display_tec_aar_adr_table(routes: list) -> None:
     click.echo("-" * 80)
 
     for r in routes:
-        click.echo(f"{r.dep_runway:<10} {r.arr_runway:<10} {r.types:<10} {r.route}")
+        prefix = f"{r.dep_runway:<10} {r.arr_runway:<10} {r.types:<10} "
+        route_lines = [line.strip() for line in r.route.splitlines() if line.strip()]
+        first, *alternates = route_lines or [""]
+        click.echo(f"{prefix}{first}")
+        for alternate in alternates:
+            click.echo(f"{' ' * len(prefix)}{alternate}")
     click.echo()
 
 
@@ -664,7 +669,7 @@ def _format_runway_label(rwy_name: str) -> str:
         RW10 -> RWY 10
     """
     # Strip "RW" prefix
-    rwy = rwy_name[2:] if rwy_name.startswith("RW") else rwy_name
+    rwy = rwy_name.removeprefix("RW")
 
     # Handle special CIFP suffixes
     if rwy.endswith("B"):
@@ -798,7 +803,7 @@ def _display_star_horizontal(
 
     # If single transition + single runway group, show everything as one continuous route
     if len(meaningful_transitions) == 1 and len(rwy_groups) == 1:
-        trans_name, trans_fixes = next(iter(meaningful_transitions.items()))
+        _trans_name, trans_fixes = next(iter(meaningful_transitions.items()))
 
         # Build fully merged route: transition -> common -> runway
         continuous_route: list[ProcedureLeg] = list(trans_fixes)
