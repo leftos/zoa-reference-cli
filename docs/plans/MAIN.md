@@ -13,7 +13,7 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
   The mechanism is measured and chosen: a new version is unpacked beside the installed one, which starts it. Steps 1 (tested, uninterrupted releases that carry their commit), 2 (the rules in [auto-update-invariants.md](./auto-update-invariants.md)) and 3 (the hand-over at start) are on `feat/auto-update`, whose copy of the rules is the newer one.
 
   Step 4, the check and download, is next. Its rules are invariants 4 to 6, 9, 12 to 14 and 16, and "What the next steps must respect" in the branch's copy of the rules.
-  - [ ] **Merge `main` into `feat/auto-update` before Step 4.** `main` has Playwright 1.66.1, so `test.yml` and `release.yml` on the branch go back from `ubuntu-24.04` to the latest Ubuntu. The `ksfo_cifp` fixture in its `tests/conftest.py` clears caches that `get_navaids` and `get_terminal_waypoints` no longer have: the cached part is now keyed by the file's path, so the clearing can go.
+  - [ ] **Merge `main` into `feat/auto-update` before Step 4.** `main` has Playwright 1.66.1, so `test.yml` and `release.yml` on the branch go back from `ubuntu-24.04` to the latest Ubuntu. The `ksfo_cifp` fixture in its `tests/conftest.py` clears caches that `get_navaids` and `get_terminal_waypoints` no longer have: the cached part is now keyed by the file's path, so the clearing can go. Until then PR #4's test run is red on nine tests with that one error (`'function' object has no attribute 'cache_clear'`), since GitHub tests the branch merged with `main`.
 
 ### NCT route lookup
 
@@ -29,4 +29,5 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 ## Backlog
 
 - [ ] **Fail a browser test on the builder when its Chromium is missing.** The 12 tests in `tests/test_routes_scrape.py`, and those beside the prompt, skip without a word, so a run there can pass with them unrun. Skip only on a developer's own machine. Suggested by gate (GATE-1412).
+- [ ] **polish: leave interactive mode even when its browser hangs.** `codes_page.close()` in `src/zoa_ref/interactive.py` and `BrowserSession.stop` in `src/zoa_ref/browser.py` wait for a browser that has stopped answering, so `quit` never returns. Commands that need no browser already get past one. Found while moving the prompt to its own thread.
 - [ ] **Clear the `ruff check` findings.** `uvx ruff check src tests` reports 126 findings, 39 of them auto-fixable. Examples are the `try`/`except`/`pass` blocks in `src/zoa_ref/procedures.py` (`_extract_pdf_bookmarks`, `_search_pdf_text_for_heading`, `find_text_in_section`), which hide PDF failures as "not found". Fix the auto-fixable set in its own commit, then the rest by rule. It touches nearly every file, so it runs after the items above land.
