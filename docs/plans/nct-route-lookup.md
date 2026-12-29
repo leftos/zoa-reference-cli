@@ -113,7 +113,7 @@ Follows the five-registry rule in `docs/ARCHITECTURE.md` (Integration Footguns):
 6. Combine chain and P-ACP lines in the output.
 7. Stale-source warning.
 
-Steps 1 to 4 landed on `feat/nct-xfer` (draft PR #2). Each later step lands there as one commit, reviewed by a read-only `oracle` first. The owner's data rulings are in `docs/plans/nct-data-rulings.md` on that branch.
+Steps 1 to 5 landed on `feat/nct-xfer` (draft PR #2). Each later step lands there as one commit, reviewed by a read-only `oracle` first. The owner's data rulings are in `docs/plans/nct-data-rulings.md` on that branch.
 
 Decisions for the remaining steps (orchestrator's, open to the owner):
 
