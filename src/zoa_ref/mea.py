@@ -9,11 +9,25 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from zoa_ref.nasr import (
+    AirwayData,
     AirwayFix,
     AirwayRestriction,
-    load_airway_restrictions,
+    load_airway_data,
     load_airways,
 )
+from zoa_ref.waypoints import initial_bearing_deg
+
+
+_COMPASS_DEG = {
+    "N": 0,
+    "NE": 45,
+    "E": 90,
+    "SE": 135,
+    "S": 180,
+    "SW": 225,
+    "W": 270,
+    "NW": 315,
+}
 
 
 # --- Data Classes ---
@@ -69,44 +83,149 @@ def clear_nasr_cache() -> None:
 # --- MEA Analysis ---
 
 
-def _airway_segments(
-    airway: str,
-    restrictions: dict[int, AirwayRestriction],
-    fixes: list[AirwayFix],
-    entry_fix: str | None,
-    exit_fix: str | None,
-) -> list[MeaSegment]:
-    """List the segments of one airway that carry an MEA, in sequence order.
+def _bearing_pair(
+    points: list[int], start: int, fixes: dict[int, AirwayFix]
+) -> tuple[AirwayFix, AirwayFix] | None:
+    """Find two located fixes, in sequence order, giving a segment's bearing.
 
-    A restriction applies from its point to the next point of the airway. A point
-    with no parsed fix is a U.S. border crossing, listed without coordinates.
-    The segments are limited to those between the entry and exit fixes only when
-    both are on the airway.
+    These are the segment's ends. Where one end has no coordinates, the other end
+    and its neighbour on the far side stand in for them.
     """
-    names = {fix.sequence: fix.identifier for fix in fixes}
-    sequences = {fix.identifier: fix.sequence for fix in fixes}
-    points = sorted(names.keys() | restrictions.keys())
+    first = points.index(start)
+    second = first + 1
+    if points[first] not in fixes:
+        first, second = second, second + 1
+    elif points[second] not in fixes:
+        first, second = first - 1, first
+    if first < 0 or second >= len(points):
+        return None
+    pair = fixes.get(points[first]), fixes.get(points[second])
+    if pair[0] is None or pair[1] is None:
+        return None
+    return pair
 
-    entry_seq = sequences.get(entry_fix)
-    exit_seq = sequences.get(exit_fix)
-    if entry_seq is not None and exit_seq is not None:
-        first, last = sorted((entry_seq, exit_seq))
-        points = [seq for seq in points if first <= seq <= last]
+
+def _flown_bearing(
+    pair: tuple[AirwayFix, AirwayFix] | None, backwards: bool
+) -> float | None:
+    """Bearing between a pair of fixes as flown, or None if they give none."""
+    if pair is None:
+        return None
+    origin, target = reversed(pair) if backwards else pair
+    if (origin.latitude, origin.longitude) == (target.latitude, target.longitude):
+        return None
+    return initial_bearing_deg(
+        origin.latitude, origin.longitude, target.latitude, target.longitude
+    )
+
+
+def _angle_between(first_deg: float, second_deg: float) -> float:
+    return abs((first_deg - second_deg + 180) % 360 - 180)
+
+
+def _applicable_mea(restriction: AirwayRestriction, bearing: float | None) -> int:
+    """Choose the MEA for a segment flown on the given bearing.
+
+    Falls back to the higher MEA when the two cannot be told apart.
+    """
+    if restriction.mea_opposite is None:
+        return restriction.mea
+    higher = max(restriction.mea, restriction.mea_opposite)
+    first = _COMPASS_DEG.get(restriction.mea_direction)
+    second = _COMPASS_DEG.get(restriction.mea_opposite_direction)
+    if bearing is None or first is None or second is None:
+        return higher
+    margin = _angle_between(bearing, second) - _angle_between(bearing, first)
+    if margin == 0:
+        return higher
+    return restriction.mea if margin > 0 else restriction.mea_opposite
+
+
+def _legs_flown(
+    points: list[int], entry_seq: int | None, exit_seq: int | None
+) -> tuple[list[tuple[int, int]], bool | None]:
+    """List the legs of an airway between two sequence numbers, in the order flown.
+
+    Also returns whether they are flown against sequence order. Without both
+    sequence numbers that is None and every leg is listed in sequence order.
+    """
+    if entry_seq is None or exit_seq is None:
+        return list(pairwise(points)), None
+
+    first, last = sorted((entry_seq, exit_seq))
+    legs = list(pairwise([seq for seq in points if first <= seq <= last]))
+    backwards = entry_seq > exit_seq
+    if backwards:
+        legs.reverse()
+    return legs, backwards
+
+
+def _directions(restriction: AirwayRestriction, backwards: bool | None) -> list[bool]:
+    """List the directions to report a segment in, True being against sequence."""
+    if backwards is not None:
+        return [backwards]
+    if restriction.mea_opposite is not None:
+        return [False, True]
+    return [False]
+
+
+def _leg_segments(
+    restriction: AirwayRestriction,
+    leg: tuple[int, int],
+    points: list[int],
+    located: dict[int, AirwayFix],
+    backwards: bool | None,
+) -> list[MeaSegment]:
+    """Build the segments for one leg, one per direction reported."""
+    pair = _bearing_pair(points, leg[0], located)
+    ends = [located[seq].identifier if seq in located else "U.S. border" for seq in leg]
 
     segments: list[MeaSegment] = []
-    for start, end in pairwise(points):
-        restriction = restrictions.get(start)
-        if restriction is None or restriction.mea is None:
-            continue
+    for against_sequence in _directions(restriction, backwards):
+        start, end = ends[::-1] if against_sequence else ends
+        bearing = _flown_bearing(pair, against_sequence)
         segments.append(
             MeaSegment(
-                airway=airway,
-                segment_start=names.get(start, "U.S. border"),
-                segment_end=names.get(end, "U.S. border"),
-                mea=restriction.mea,
+                airway=restriction.airway,
+                segment_start=start,
+                segment_end=end,
+                mea=_applicable_mea(restriction, bearing),
                 moca=restriction.moca,
             )
         )
+    return segments
+
+
+def _airway_segments(
+    airway: str,
+    data: AirwayData,
+    entry_fix: str | None,
+    exit_fix: str | None,
+) -> list[MeaSegment]:
+    """List the segments of one airway that carry an MEA.
+
+    A restriction applies from its point to the next point of the airway. A point
+    with no parsed fix is a U.S. border crossing, listed without coordinates.
+
+    When both the entry and exit fixes are on the airway, the segments between
+    them are listed in the order flown. Otherwise the whole airway is listed in
+    sequence order, and a segment with two MEAs appears once per direction.
+    """
+    fixes = data.airways[airway]
+    restrictions = data.restrictions[airway]
+    located = {fix.sequence: fix for fix in fixes}
+    sequences = {fix.identifier: fix.sequence for fix in fixes}
+    points = data.sequences.get(airway, [])
+    legs, backwards = _legs_flown(
+        points, sequences.get(entry_fix), sequences.get(exit_fix)
+    )
+
+    segments: list[MeaSegment] = []
+    for leg in legs:
+        restriction = restrictions.get(leg[0])
+        if restriction is None or restriction.mea is None:
+            continue
+        segments += _leg_segments(restriction, leg, points, located, backwards)
     return segments
 
 
@@ -128,10 +247,9 @@ def get_mea_for_route(route: str, altitude: int | None = None) -> MeaResult:
             route=route, altitude=altitude, max_mea=None, segments=[], is_safe=None
         )
 
-    restrictions = load_airway_restrictions()
-    airways_data = load_airways()
+    data = load_airway_data()
 
-    if not restrictions:
+    if not data.restrictions:
         return MeaResult(
             route=route, altitude=altitude, max_mea=None, segments=[], is_safe=None
         )
@@ -171,14 +289,8 @@ def get_mea_for_route(route: str, altitude: int | None = None) -> MeaResult:
                         break
 
             # Look up MEA for this airway
-            if airway in restrictions and airway in airways_data:
-                segments += _airway_segments(
-                    airway,
-                    restrictions[airway],
-                    airways_data[airway],
-                    entry_fix,
-                    exit_fix,
-                )
+            if airway in data.restrictions and airway in data.airways:
+                segments += _airway_segments(airway, data, entry_fix, exit_fix)
 
         i += 1
 

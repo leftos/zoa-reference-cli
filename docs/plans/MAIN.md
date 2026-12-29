@@ -16,9 +16,11 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 
 Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sample commands (inbox request 20261229-062007 from info-tool-web), and by a user's pull request. All were reproduced on `main` at 4bd7925.
 
-- [ ] **do first: `zoa mea` ignores MEAs that depend on direction.** `AirwayRestriction.mea_opposite` is parsed in `src/zoa_ref/nasr.py` and never used. It differs from `mea` on 845 segments and is higher on 500, such as V1 at sequence 160: 2,100 ft one way and 5,000 the other. The record's direction text says which way each applies.
 
-  In the same change, read the border points that have no MEA record from AWY2: on V21, V387 and V440A the segment before one names the fix beyond the border.
+- [ ] **do first: `zoa mea -a` says SAFE when part of the route has no MEA data.** `get_mea_for_route` in `src/zoa_ref/mea.py` judges only the segments it found, so `mea SAC V6 SWR V999 RNO -a 200` ignores V999. The web Terminal, by the owner's choice, prints INCOMPLETE and names the legs without data. From info-tool-web's inbox request 20261229-064922.
+
+  In the same change, drop `load_airway_restrictions`, `load_airway_sequences` and the deprecated aliases in `mea.py`: nothing uses them.
+- [ ] **CIFP altitude codes J and V print as "at".** They mean at or above, so `cifp SFO ILS 28R` shows CEPIN as `3000` instead of `3000A`. `AltitudeRestriction.__str__` in `src/zoa_ref/cifp.py` handles only `H` that way. From info-tool-web's inbox request 20261229-064744.
 
 ### NCT route lookup
 
@@ -30,12 +32,6 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
 
   At the merge, the design's decisions move into a subsystem doc, `docs/nct-route-lookup.md`, and both plan files are archived. They stay in the plan until then, since the feature isn't on `main`. The owner confirms the merge.
   - [ ] **At the merge, add the NCT route lookup to `docs/ARCHITECTURE.md`'s Task Index.** Five runs (about $28) read 15 to 21 files before editing because no entry document names `tools/extract_nct_routes.py` or `src/zoa_ref/nct_routes.py`; one row for the extractor and one for the lookup and checker, pointing at `docs/nct-route-lookup.md`. friction d2 zoa-reference-cli (harness retro 2026-11-15).
-  - [ ] **Check the flow, complex and sector tables for a lost last row too.** On `feat/nct-xfer`, `build_grid` in `tools/extract_nct_routes.py` is also called directly for those tables (`:1608`, `:1672`), outside the check in `_handoff_grid`. Clipping the left border of the `sop_p6` complex table in a simulation dropped `Travis` with no error, since `_check_complete` tests only for empty. No table in SOP v1.13 or LOA CHG08 is known to hit this. Found by review of the extractor.
-  - [ ] **Refuse a reference table with a ruled row below its end.** On `feat/nct-xfer`, `_reference_grid` in `tools/extract_nct_routes.py` checks only for text within 15 pt, so a future SOP revision whose last row has deep top padding could lose it. A ruled-row check gave no false failure on SOP v1.13. Found by review of the extractor.
-  - [ ] **Warn when reciprocal rows spell the same item differently.** On `feat/nct-xfer`, `woodside SQL` prints no conflict though Woodside's `OSI Heading 110` differs from the entry table's `OSI RV 110°`, because the entry row says `SQL GPS`, which isn't the same item (`_is_candidate` in `src/zoa_ref/nct_routes.py`). The errata list both as no-reciprocal lines. Found by review of `zoa xfer`.
-  - [ ] **polish: hint at quoting a multi-word target.** On `feat/nct-xfer`, `zoa xfer grove San Jose` errors with `Unknown aircraft class 'Jose'`, which doesn't say to quote `San Jose`. Found by review of `zoa xfer`.
-  - [ ] **polish: limit `Monterey Runway 10` to MRY.** On `feat/nct-xfer`, any Monterey complex member finds that row, so `zoa xfer licke SNS --flow SFOE` prints it, labelled, though it isn't SNS traffic. Found by review of `zoa xfer`.
-  - [ ] **polish: bare `xfer` in interactive mode runs a chart lookup.** On `feat/nct-xfer`, `INTERACTIVE_COMMANDS` holds the prefix `"xfer "` and the query is stripped first, so `xfer` alone falls through to a chart lookup instead of printing its help. `mea` has the same shape. Found by review of `zoa xfer`.
 
 ## Backlog
 

@@ -9,11 +9,13 @@ cycle begins.
 """
 
 import io
+import logging
 import math
 import re
 import urllib.request
 import urllib.error
 import zipfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import lru_cache
@@ -29,6 +31,8 @@ NASR_TIMEOUT = 120  # seconds for download
 # OAK VOR coordinates for distance sorting
 OAK_VOR_LAT = 37.7259
 OAK_VOR_LON = -122.2236
+
+logger = logging.getLogger(__name__)
 
 
 # --- Data Classes ---
@@ -71,9 +75,13 @@ class AirwayRestriction:
 
     airway: str  # e.g., "V23", "J80"
     sequence: int  # Links to AirwayFix sequence (segment starts at this point)
-    mea: int | None  # Minimum Enroute Altitude in feet
-    mea_opposite: int | None  # MEA for opposite direction (may differ)
+    # MEA in feet. It applies both ways when mea_opposite is None; otherwise it
+    # applies to flight towards mea_direction.
+    mea: int | None
+    mea_opposite: int | None  # MEA for flight towards mea_opposite_direction
     moca: int | None  # Minimum Obstruction Clearance Altitude in feet
+    mea_direction: str | None  # Compass word such as "NE", None when blank
+    mea_opposite_direction: str | None
 
 
 # --- NASR Cycle and Download Management ---
@@ -618,6 +626,15 @@ def search_navaids(query: str) -> NavaidSearchResult:
 # --- AWY.txt Parsing ---
 
 
+@dataclass
+class AirwayData:
+    """Everything read from one AWY.txt, keyed by airway designator."""
+
+    airways: dict[str, list[AirwayFix]]  # Located fixes in sequence order
+    restrictions: dict[str, dict[int, AirwayRestriction]]  # By sequence number
+    sequences: dict[str, list[int]]  # Every point's sequence number, sorted
+
+
 def _parse_awy_airway_key(line: str) -> str | None:
     """Extract the airway key from an AWY record header.
 
@@ -632,6 +649,26 @@ def _parse_awy_airway_key(line: str) -> str | None:
     return designator + line[9:10].strip()
 
 
+def _parse_awy_direction(field: str) -> str | None:
+    """Extract the compass word from a direction field such as "NE BND"."""
+    return field.replace("BND", "").strip() or None
+
+
+def _parse_awy2_sequence(line: str) -> tuple[str, int] | None:
+    """Extract the airway key and sequence number of any AWY2 record.
+
+    Unlike _parse_awy2_record this also accepts points without coordinates,
+    which are the U.S. border crossings.
+    """
+    if not line.startswith("AWY2"):
+        return None
+    airway = _parse_awy_airway_key(line)
+    seq_str = line[10:15].strip()
+    if not airway or not seq_str.isdigit():
+        return None
+    return airway, int(seq_str)
+
+
 def _parse_awy1_record(line: str) -> tuple[str, AirwayRestriction] | None:
     """Parse an AWY.txt AWY1 record line for MEA/MOCA data.
 
@@ -640,7 +677,9 @@ def _parse_awy1_record(line: str) -> tuple[str, AirwayRestriction] | None:
     - Positions 4-9: Airway designator (e.g., "V27  ", "J1   ")
     - Positions 10-15: Sequence number
     - Positions 74-79: MEA (5 digits, right-justified, e.g., "05000")
+    - Positions 79-85: MEA direction (e.g., "NE BND", may be blank)
     - Positions 85-90: MEA opposite direction (may be blank)
+    - Positions 90-96: Direction of the opposite MEA (may be blank)
     - Positions 101-106: MOCA (5 digits or blank)
 
     Args:
@@ -694,6 +733,8 @@ def _parse_awy1_record(line: str) -> tuple[str, AirwayRestriction] | None:
                 mea=mea,
                 mea_opposite=mea_opposite,
                 moca=moca,
+                mea_direction=_parse_awy_direction(line[79:85]),
+                mea_opposite_direction=_parse_awy_direction(line[90:96]),
             ),
         )
 
@@ -785,7 +826,56 @@ def _parse_awy2_record(line: str) -> tuple[str, AirwayFix] | None:
         return None
 
 
+def _parse_awy_lines(lines: Iterable[str]) -> AirwayData:
+    """Collect the airway records of AWY.txt lines."""
+    airways: dict[str, list[AirwayFix]] = {}
+    restrictions: dict[str, dict[int, AirwayRestriction]] = {}
+    sequences: dict[str, set[int]] = {}
+
+    for line in lines:
+        if restriction_record := _parse_awy1_record(line):
+            airway, restriction = restriction_record
+            restrictions.setdefault(airway, {})[restriction.sequence] = restriction
+        if fix_record := _parse_awy2_record(line):
+            airway, fix = fix_record
+            airways.setdefault(airway, []).append(fix)
+        if point_record := _parse_awy2_sequence(line):
+            airway, sequence = point_record
+            sequences.setdefault(airway, set()).add(sequence)
+
+    for fixes in airways.values():
+        fixes.sort(key=lambda f: f.sequence)
+
+    return AirwayData(
+        airways=airways,
+        restrictions=restrictions,
+        sequences={airway: sorted(seqs) for airway, seqs in sequences.items()},
+    )
+
+
 @lru_cache(maxsize=1)
+def load_airway_data() -> AirwayData:
+    """Load airway fixes, restrictions and point sequences from one AWY.txt.
+
+    Returns:
+        The airway data, empty when AWY.txt is missing or cannot be read.
+    """
+    cache_path = ensure_nasr_data(["AWY"], quiet=True)
+    if not cache_path:
+        return AirwayData({}, {}, {})
+
+    awy_file = cache_path / "AWY.txt"
+    if not awy_file.exists():
+        return AirwayData({}, {}, {})
+
+    try:
+        with open(awy_file, "r", encoding="latin-1") as f:
+            return _parse_awy_lines(f)
+    except OSError as error:
+        logger.warning("Could not read %s: %s", awy_file, error)
+        return AirwayData({}, {}, {})
+
+
 def load_airway_restrictions() -> dict[str, dict[int, AirwayRestriction]]:
     """Load MEA/MOCA restrictions for all airways from NASR data.
 
@@ -793,72 +883,30 @@ def load_airway_restrictions() -> dict[str, dict[int, AirwayRestriction]]:
         Dict mapping airway designator to dict of sequence -> restriction.
         Example: {"V23": {20: AirwayRestriction(...), 30: ...}}
     """
-    cache_path = ensure_nasr_data(["AWY"], quiet=True)
-    if not cache_path:
-        return {}
-
-    awy_file = cache_path / "AWY.txt"
-    if not awy_file.exists():
-        return {}
-
-    restrictions: dict[str, dict[int, AirwayRestriction]] = {}
-
-    try:
-        with open(awy_file, "r", encoding="latin-1") as f:
-            for line in f:
-                result = _parse_awy1_record(line)
-                if result:
-                    airway, restriction = result
-                    if airway not in restrictions:
-                        restrictions[airway] = {}
-                    restrictions[airway][restriction.sequence] = restriction
-
-    except (OSError, IOError):
-        return {}
-
-    return restrictions
+    return load_airway_data().restrictions
 
 
-@lru_cache(maxsize=1)
 def load_airways() -> dict[str, list[AirwayFix]]:
     """Load all airways from NASR data.
 
     Returns:
         Dict mapping airway designator to ordered list of AirwayFix objects
     """
-    cache_path = ensure_nasr_data(["AWY"], quiet=True)
-    if not cache_path:
-        return {}
+    return load_airway_data().airways
 
-    awy_file = cache_path / "AWY.txt"
-    if not awy_file.exists():
-        return {}
 
-    airways: dict[str, list[AirwayFix]] = {}
+def load_airway_sequences() -> dict[str, list[int]]:
+    """Load the sequence numbers of every point of every airway.
 
-    try:
-        with open(awy_file, "r", encoding="latin-1") as f:
-            for line in f:
-                result = _parse_awy2_record(line)
-                if result:
-                    airway, fix = result
-                    if airway not in airways:
-                        airways[airway] = []
-                    airways[airway].append(fix)
-
-        # Sort each airway's fixes by sequence number
-        for airway in airways:
-            airways[airway].sort(key=lambda f: f.sequence)
-
-    except (OSError, IOError):
-        return {}
-
-    return airways
+    Returns:
+        Dict mapping airway designator to its sorted AWY2 sequence numbers,
+        including points that load_airways leaves out for lack of coordinates.
+    """
+    return load_airway_data().sequences
 
 
 def clear_nasr_cache() -> None:
     """Clear the LRU caches for NASR lookups."""
     _load_navaid_data.cache_clear()
     _build_navaid_indexes.cache_clear()
-    load_airway_restrictions.cache_clear()
-    load_airways.cache_clear()
+    load_airway_data.cache_clear()
