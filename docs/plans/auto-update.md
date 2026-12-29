@@ -41,7 +41,7 @@ The last three are the orchestrator's choices, open to the owner.
 1. Release workflow: run the test suite first, record the commit in the build, and never interrupt a publish.
 2. Invariant pass by a read-only `oracle` over the hand-over. Done: [auto-update-invariants.md](./auto-update-invariants.md).
 3. Hand-over at start, with the fallback, proven with two frozen builds.
-4. Check and download: the release query, the checksum, the unpack, and clearing old versions.
+4. Check and download: the release query, the checksum, the unpack, and clearing old versions. Create `versions/` with mode 0755, or the hand-over refuses it under umask 002. Install Chromium with `--no-remove` (Playwright 1.63 and later): without it an install deletes the browsers other Playwright versions use, so a new version would take the installed copy's.
 5. The front ends: the opt-in question, `setupdate on|off`, `zoa update`, `update` in interactive mode, and the line one-shot commands print.
 6. One real release updating to the next on Windows, for a standalone and a uv install. Then the merge.
 

@@ -23,9 +23,9 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
 
 - [ ] **NCT entry and exit route lookup (`zoa xfer`, `zoa flow`).** `branch: feat/nct-xfer` (#2). Design in [nct-route-lookup.md](./nct-route-lookup.md): a reviewed data file from the NCT SOP and NCT-ZOA LOA, a terse typed lookup for use on position, a persistent flow setting and a reciprocal checker for errata.
 
-  The owner approved the design on 2026-11-08 and asked for all seven Steps, pausing for the data review. Steps 1 to 6 are on `feat/nct-xfer` and ship with #2: the extractor, the reviewed data (rulings in `docs/plans/nct-data-rulings.md` on the branch), the core and reciprocal checker (errata in `docs/nct-errata.md`), `zoa xfer`, `zoa flow`, and the symbols, combine chains and P-ACP lines.
+  The owner approved the design on 2026-11-08 and asked for all seven Steps, pausing for the data review. All seven are on `feat/nct-xfer` and ship with #2: the extractor, the reviewed data (rulings in `docs/plans/nct-data-rulings.md` on the branch), the core and reciprocal checker (errata in `docs/nct-errata.md`), `zoa xfer`, `zoa flow`, the symbols, combine chains and P-ACP lines, and the warning when a downloaded SOP or LOA is not the reviewed one.
 
-  Step 7 (the stale-source warning) is next, settled under "Decisions" in the design. The branch is behind `main` in `commands.py`, `display.py`, `cli_utils.py` and the docs, so merge `origin/main` into it before the PR.
+  What is left is merging `origin/main` into the branch, which conflicts in `cli.py`, `commands.py`, `display.py` and the docs, and then the owner's own try of the branch: they asked on 2026-12-29 to try it before PR #2 merges.
 
   The answer rules for `zoa xfer`, owner rulings included, are under "Decisions" in [nct-route-lookup.md](./nct-route-lookup.md).
 
@@ -34,10 +34,16 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
   - [x] **Warn when reciprocal rows spell the same item differently.** Landed on `feat/nct-xfer`, ships with #2.
   - [x] **polish: hint at quoting a multi-word target.** Landed on `feat/nct-xfer`, ships with #2.
   - [x] **polish: limit `Monterey Runway 10` to MRY.** Landed on `feat/nct-xfer`, ships with #2.
-  - [ ] **Refuse a reference table with a ruled row below its end.** On `feat/nct-xfer`, `_reference_grid` in `tools/extract_nct_routes.py` checks only for text within 15 pt, so a future SOP revision whose last row has deep top padding could lose it. A ruled-row check gave no false failure on SOP v1.13. Found by review of the extractor.
+  - [x] **Refuse a reference table with a ruled row below its end.** Landed on `feat/nct-xfer`, ships with #2.
 
 ## Backlog
 
+- [ ] **Forget a failed CIFP load instead of keeping it for the session.** One dropped CIFP download makes fixes, airports and procedures look unknown until an interactive session restarts, because the `lru_cache`d loaders keep the empty result: `waypoints.py` (three loaders), `cifp.py` (`get_navaids` and the other cached readers) and `get_airway` in `airways.py`, which also keeps an airway built without its navaids. Chart-name completion has the same fault: `ChartListCache` fetches each airport once, at startup.
+
+  `_load_navaid_data` in `nasr.py` shows the rule to follow: keep only a good load, and try a failed one again after a minute or once the file exists. Found by review of the dropped-download fix.
+- [ ] **Keep only whole, real PDFs in the chart and SOP caches.** The processed copies are still written straight to their final path (`open_procedure_pdf` in `commands.py`, `download_and_merge_pdfs` and `download_and_rotate_pdf` in `charts.py`), so a full disk ends in a traceback and leaves a cut PDF.
+
+  `download_pdf` in `charts.py` and `_download_pdf` in `procedures.py` also cache any reply for the whole cycle, an HTML error page included: check for a PDF first. Found by review of the dropped-download fix.
 - [ ] **Upgrade Playwright so Linux users on Ubuntu 26.04 get a browser.** The locked Playwright 1.60.0 refuses to install Chromium there (`Playwright does not support chromium on ubuntu26.04-x64`), so every command that needs a browser fails. The CI is pinned to `ubuntu-24.04` in `.github/workflows/test.yml` and `release.yml` on `feat/auto-update` for the same reason; unpin it with the upgrade. The Mac builder needs the new Chromium installed, or its browser tests skip without a word. Found by the first CI run of PR #4.
 - [ ] **Replace `nest_asyncio` before Python 3.16.** `enable_nested_event_loops` in `src/zoa_ref/input.py` is the only caller of `nest_asyncio.apply()`, which calls `asyncio.get_event_loop_policy` (`nest_asyncio.py:40`, `:71`), slated for removal in 3.16.
 
