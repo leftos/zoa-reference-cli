@@ -140,17 +140,11 @@ def _handle_atis_interactive(args: str, ctx: InteractiveContext) -> None:
         print_command_help("atis", main)
         return
 
-    # "atis all" or "atis -a" means show all
-    show_all = parsed.flags.get("all", False)
-    if parsed.positional and parsed.positional[0].upper() == "ALL":
-        show_all = True
-        parsed.positional.pop(0)
-
     airport = parsed.positional[0] if parsed.positional else None
 
     do_atis_lookup(
         airport,
-        show_all=show_all,
+        show_all=parsed.flags.get("all", False),
         headless_session=ctx.headless_session,
     )
 

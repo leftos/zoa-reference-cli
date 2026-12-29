@@ -26,7 +26,6 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
 
   Left for a follow-up on top of it: its four tests skip unless Playwright's default browser folder is filled, since they don't look in `~/.zoa-ref/browsers`; and a section whose table can't be read should say so instead of "No routes found." The page shows a heading only when it has a table, so a heading without one is always a failure.
 - [ ] **CIFP approach codes H and R are labelled the wrong way.** `H` is RNAV (RNP) and `R` is RNAV (GPS); `APPROACH_TYPE_CODES` and two `type_map` tables in `src/zoa_ref/cifp.py` have them swapped. "RNAV" should try both without ever mixing two approaches' legs, and the letter in `RNAV Y 28R` has to count.
-- [ ] **`zoa atis all` fails outside interactive mode.** Only `_handle_atis_interactive` reads the word; move it into `do_atis_lookup` in `src/zoa_ref/commands.py`.
 - [ ] **Procedures named after a two-word navaid aren't found by chart name.** `BIG SUR THREE` finds nothing where `BSR3` works. The one-word name pattern is written out four times in `src/zoa_ref/cifp.py` (`get_star_data`, `get_dp_data`, `find_matching_procedures`, `get_procedure_detail`).
 - [ ] **Write console-title and terminal-reset escapes only to a terminal.** `set_console_title` and `reset_terminal_state` in `src/zoa_ref/cli_utils.py`, called from `main` in `src/zoa_ref/cli.py`, write `\x1b]0;ZOA Ref CLI\x07\x1b[?1004l` to stdout with no tty check, so the first line of any piped `zoa` command carries them. Found while testing `zoa xfer`, whose tests stub both.
 

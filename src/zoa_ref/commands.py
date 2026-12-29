@@ -733,10 +733,12 @@ def do_atis_lookup(
     """Shared ATIS lookup.
 
     Args:
-        airport: Airport code (or None if show_all is True)
+        airport: Airport code, or "all" in any case for all airports (may be None
+            if show_all is True)
         show_all: If True, fetch ATIS for all airports
         headless_session: Shared headless session (interactive mode)
     """
+    show_all = show_all or (airport or "").upper() == "ALL"
     if not airport and not show_all:
         click.echo(f"Available airports: {', '.join(ATIS_AIRPORTS)}")
         click.echo("Error: Please specify an airport or use --all/-a", err=True)
@@ -1833,8 +1835,7 @@ def do_vatsim_radar(airports: list[str] | None, zoom: int | None) -> None:
     resolved: list[str] = []
     for apt in airports:
         apt_upper = apt.upper().strip()
-        # Try airport reference points first (avoids partial navaid matches
-        # e.g. "RNO" matching "TURNO" navaid instead of Reno airport)
+        # Airports first, so a code shared by an airport and a VOR centers on the airport.
         coords: WaypointInfo | None = None
         for key in (apt_upper, f"K{apt_upper}", apt_upper.lstrip("K")):
             if key in airport_refs:
