@@ -106,7 +106,6 @@ def main() -> int:
         "--hidden-import=pypdf._crypt_providers",
         "--hidden-import=pypdf._crypt_providers._fallback",
         "--hidden-import=prompt_toolkit",
-        "--hidden-import=nest_asyncio",
         "--hidden-import=greenlet",
         f"--paths={src_dir}",
         str(entry_script),

@@ -1,9 +1,12 @@
 """Interactive input handling with history and custom key bindings."""
 
+import asyncio
 import sys
+import threading
+import time
+from contextlib import suppress
 from pathlib import Path
 
-import nest_asyncio
 from prompt_toolkit import PromptSession
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.completion import Completer
@@ -59,11 +62,6 @@ def create_key_bindings() -> KeyBindings:
     return bindings
 
 
-def enable_nested_event_loops() -> None:
-    """Let prompt_toolkit run its own event loop while Playwright's sync API holds one."""
-    nest_asyncio.apply()
-
-
 def create_prompt_session(
     completer: Completer | None = None,
     history: FileHistory | None = None,
@@ -100,15 +98,85 @@ def create_prompt_session(
     )
 
 
+class PromptThread:
+    """One prompt on its own daemon thread, which the waiting caller can end.
+
+    Playwright's sync API holds an event loop on the calling thread and
+    prompt_toolkit needs one of its own. The completer and the key bindings
+    therefore run on this thread too, and must not call Playwright.
+    """
+
+    clock = staticmethod(time.monotonic)
+
+    def __init__(self, session: PromptSession, prompt_text: str):
+        self._session = session
+        self._prompt_text = prompt_text
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._task: asyncio.Task | None = None
+        self._cancelled = threading.Event()
+        self._line: str | None = None
+        self._error: BaseException | None = None
+
+    def read(self) -> str | None:
+        """Run the prompt and wait for it, in short joins that Windows can interrupt.
+
+        Returns:
+            The typed line, or None if the caller was interrupted.
+
+        Raises:
+            BaseException: Whatever the prompt raised, from its keys too.
+        """
+        thread = threading.Thread(target=self._run, name="prompt", daemon=True)
+        try:
+            thread.start()
+            while thread.is_alive():
+                thread.join(0.1)
+        except KeyboardInterrupt:
+            self.cancel()
+            # Let the prompt restore the terminal, but don't wait for ever
+            deadline = self.clock() + 2
+            while thread.is_alive() and self.clock() < deadline:
+                with suppress(KeyboardInterrupt):
+                    thread.join(0.1)
+            return None
+        if self._error is not None:
+            raise self._error
+        return self._line
+
+    def cancel(self) -> None:
+        """End the prompt, whether it has started, is running or is over."""
+        self._cancelled.set()
+        if self._task is not None:
+            # RuntimeError: the loop has closed, so the prompt is over
+            with suppress(RuntimeError):
+                self._loop.call_soon_threadsafe(self._task.cancel)
+
+    def _run(self) -> None:
+        try:
+            with suppress(asyncio.CancelledError):
+                self._line = asyncio.run(self._prompt())
+        except BaseException as exc:  # noqa: BLE001 - raised again by read()
+            self._error = exc
+
+    async def _prompt(self) -> str | None:
+        self._loop = asyncio.get_running_loop()
+        self._task = asyncio.current_task()
+        # cancel() sets the flag before it looks for the task, so one of us sees it
+        if self._cancelled.is_set():
+            return None
+        return await self._session.prompt_async(self._prompt_text)
+
+
 def prompt_with_history(
     session: PromptSession, prompt_text: str = "zoa> "
 ) -> str | None:
     """Prompt for input with history support.
 
-    Returns the input string, or None if the user pressed Ctrl+C or Ctrl+D.
+    Returns the input string, or None if the user pressed Ctrl+C or Ctrl+D or
+    the wait was interrupted by a signal.
     """
     try:
-        return session.prompt(prompt_text)
+        return PromptThread(session, prompt_text).read()
     except (EOFError, KeyboardInterrupt):
         return None
 

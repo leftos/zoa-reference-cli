@@ -55,6 +55,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 
   A PDF is cached only when `is_pdf` accepts it, and a cached copy that fails the check is downloaded again. The processed copy that opens goes through `write_processed_pdf`, which writes in place when Windows won't replace a file a viewer holds open, so a new rotation still shows.
 - **Opened PDFs go through a stable link.** `commands.py` writes each processed chart or SOP PDF to `processed/<AIRAC>/` and opens it through `processed/current/<name>.pdf` (`link_stable_pdf` in `cache.py`, called via `_stable_path`), so its `file://` URL and browser history survive a cycle change. A new open path that skips `_stable_path` gets a URL that changes every cycle.
+- **The prompt runs on its own thread.** Playwright's sync API holds an event loop on the main thread, so `prompt_with_history` (`input.py`) runs prompt_toolkit on another. Completers and key bindings run there too and must not call Playwright. Playwright also learns of a closed tab or browser only during a call, so `_read_command` (`interactive.py`) calls `deliver_events` after each line.
 - **Import cycle between `cli.py` and `interactive.py`.** Handlers in `interactive.py` import `main` from `cli.py` lazily inside each function, because `cli.py` imports `interactive_mode` at module level; a module-level import back would be circular.
 - **`install.py` runs before any dependency exists.** It and `run.py` use the standard library only and never import `zoa_ref`; the install stamp lives in `~/.zoa-ref/install-stamp.json` and hashes `src/`, `pyproject.toml` and `uv.lock`, so a new input to the build (a file outside `src/`) also needs adding to `source_hash`.
 
@@ -90,7 +91,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - `tests/test_atis_command.py`: which ATIS fetch `atis all` and `atis <airport>` make, from both front ends.
 - `tests/test_terminal_escapes.py`: that the console title and terminal reset codes (`cli_utils.py`) go only to a terminal.
 - `tests/test_install.py`: the root `install.py` (bin dir choice, source hash and install stamp, alias block upsert, the lock export and the `uv tool install` call), loaded by file path since it is not in the package.
-- `tests/test_input_nested_loops.py`: that importing `input.py` leaves asyncio unpatched and interactive startup patches it before any browser.
+- `tests/test_prompt_beside_browser.py`: the interactive prompt beside Playwright: what a line, Ctrl+C, a signal and an error give back, and that a closed, killed or hung browser is noticed without holding a command.
 - `tests/test_playwright_bootstrap.py`: when the downloaded Chromium counts as complete (`playwright_bootstrap.py`), and that only a browser session or interactive startup asks for it. Nothing is downloaded.
 - `tests/test_procedure_query.py`: section and search term parsing in `ProcedureQuery` (`procedures.py`).
 - `tests/test_routes_scrape.py`: `search_routes` in `routes.py` against a local copy of the routes page's structure, in headless Chromium (skipped if Chromium isn't installed).

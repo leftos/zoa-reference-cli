@@ -161,7 +161,6 @@ def test_interactive_checks_chromium_before_the_browser_step(
         events.append(label)
         return MagicMock()
 
-    monkeypatch.setattr(interactive, "enable_nested_event_loops", MagicMock())
     monkeypatch.setattr(interactive, "ChartListCache", MagicMock())
     monkeypatch.setattr(interactive, "BrowserSession", MagicMock())
     monkeypatch.setattr(interactive, "CodesPage", MagicMock(side_effect=Reached))

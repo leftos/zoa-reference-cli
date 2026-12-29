@@ -6,10 +6,11 @@ from playwright.sync_api import (
     sync_playwright,
     Browser,
     BrowserContext,
+    Error as PlaywrightError,
     Page,
     Playwright,
 )
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 from .playwright_bootstrap import ensure_chromium_installed
 
@@ -111,15 +112,32 @@ class BrowserSession:
 
     def stop(self) -> None:
         """Stop the browser session."""
+        # A browser the user or a signal already closed refuses to be closed
         if self._context:
-            self._context.close()
+            with suppress(PlaywrightError):
+                self._context.close()
             self._context = None
         if self._browser:
-            self._browser.close()
+            with suppress(PlaywrightError):
+                self._browser.close()
             self._browser = None
         if self._playwright and self._owns_playwright:
             self._playwright.stop()
             self._playwright = None
+
+    def deliver_events(self) -> None:
+        """Let Playwright handle what happened while nothing called it.
+
+        Its sync API handles events only during a call, so after a wait that
+        held this thread, is_connected and the open tabs are out of date. One
+        call serves every session that shares this Playwright instance.
+        """
+        if self._playwright is None:
+            return
+        # Playwright's driver answers this by itself, without asking a browser,
+        # so a hung browser can't hold it
+        with suppress(PlaywrightError):
+            self._playwright.request.new_context().dispose()
 
     def new_page(self) -> Page:
         """Create a new browser page (tab) in the existing window."""

@@ -43,10 +43,10 @@ from .descent import is_fix_identifier
 from .icao import CodesPage
 from .input import (
     create_prompt_session,
-    enable_nested_event_loops,
     prompt_with_history,
     NoDuplicatesFileHistory,
     HISTORY_FILE,
+    QUIT_ALIASES,
 )
 from .playwright_bootstrap import ensure_chromium_installed
 
@@ -616,7 +616,6 @@ def _start_interactive(use_playwright: bool):
     Returns:
         The interactive context and the prompt session.
     """
-    enable_nested_event_loops()
     click.echo("Starting up...")
 
     with StartupStep("Prefetching chart lists") as step:
@@ -660,6 +659,23 @@ def _start_interactive(use_playwright: bool):
     return ctx, prompt_session
 
 
+def _read_command(prompt_session, ctx: InteractiveContext) -> str | None:
+    """Read the next command line, or None if the user asked to leave.
+
+    Before a command the browser sessions are brought up to date, also with a
+    tab or window the user closed while the prompt waited. An interrupt at any
+    point here counts as asking to leave.
+    """
+    try:
+        query = prompt_with_history(prompt_session)
+        words = "" if query is None else query.strip().lower()
+        if words and words not in QUIT_ALIASES:
+            ctx.headless_session.deliver_events()
+    except KeyboardInterrupt:
+        return None
+    return query
+
+
 def interactive_mode(use_playwright: bool = False):
     """Run in interactive mode for continuous lookups.
 
@@ -687,10 +703,7 @@ def interactive_mode(use_playwright: bool = False):
     ctrl_c_exit = False
     try:
         while True:
-            try:
-                query = prompt_with_history(prompt_session)
-            except KeyboardInterrupt:
-                query = None
+            query = _read_command(prompt_session, ctx)
             if query is None:
                 click.echo("\nGoodbye!")
                 ctrl_c_exit = True
