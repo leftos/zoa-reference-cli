@@ -19,7 +19,10 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
 
 - [ ] **do first: `zoa mea -a` says SAFE when part of the route has no MEA data.** `get_mea_for_route` in `src/zoa_ref/mea.py` judges only the segments it found, so `mea SAC V6 SWR V999 RNO -a 200` ignores V999. The web Terminal, by the owner's choice, prints INCOMPLETE and names the legs without data. From info-tool-web's inbox request 20261229-064922.
 
+  T and Q routes have no conventional MEA, so `mea` misses all of them. The same change reads their GNSS MEAs from AWY1 and marks them.
+
   In the same change, drop `load_airway_restrictions`, `load_airway_sequences` and the deprecated aliases in `mea.py`: nothing uses them.
+- [ ] **`zoa mea` shows every minimum and maximum altitude in the data (owner).** Asked for on 2026-12-28: MOCA and any other altitude the FAA gives for an airway, such as MCA, MRA, MAA and the GNSS and DME/DME/IRU MEAs. Design, layout and column positions in [mea-altitudes.md](./mea-altitudes.md); the owner chose to print everything, always. Starts once the SAFE fix lands, since both edit `src/zoa_ref/mea.py`.
 - [ ] **CIFP altitude codes J and V print as "at".** They mean at or above, so `cifp SFO ILS 28R` shows CEPIN as `3000` instead of `3000A`. `AltitudeRestriction.__str__` in `src/zoa_ref/cifp.py` handles only `H` that way. From info-tool-web's inbox request 20261229-064744.
 
 ### NCT route lookup
