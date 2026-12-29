@@ -31,7 +31,6 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 
 ## Backlog
 
-- [ ] **Upgrade Playwright so Linux users on Ubuntu 26.04 get a browser.** The locked Playwright 1.60.0 refuses to install Chromium there (`Playwright does not support chromium on ubuntu26.04-x64`), so every command that needs a browser fails. The CI is pinned to `ubuntu-24.04` in `.github/workflows/test.yml` and `release.yml` on `feat/auto-update` for the same reason; unpin it with the upgrade. The Mac builder needs the new Chromium installed, or its browser tests skip without a word. Found by the first CI run of PR #4.
 - [ ] **Replace `nest_asyncio` before Python 3.16.** `enable_nested_event_loops` in `src/zoa_ref/input.py` is the only caller of `nest_asyncio.apply()`, which calls `asyncio.get_event_loop_policy` (`nest_asyncio.py:40`, `:71`), slated for removal in 3.16.
 
   Interactive mode needs it: with Playwright's sync API running, `session.prompt` fails with `asyncio.run() cannot be called from a running event loop` without the patch. One way out is running the prompt on its own thread. Found when moving the call out of module import.
