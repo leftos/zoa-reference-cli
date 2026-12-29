@@ -12,7 +12,7 @@ Requires [uv](https://docs.astral.sh/uv/getting-started/installation/) to manage
 uv tool install git+https://github.com/leftos/zoa-reference-cli.git
 ```
 
-The first run downloads the Chromium browser it needs into `~/.zoa-ref/browsers`.
+The first command that needs a browser, or the first interactive session, downloads Chromium into `~/.zoa-ref/browsers`.
 
 ### Upgrading
 ```bash

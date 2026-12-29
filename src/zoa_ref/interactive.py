@@ -48,6 +48,7 @@ from .input import (
     NoDuplicatesFileHistory,
     HISTORY_FILE,
 )
+from .playwright_bootstrap import ensure_chromium_installed
 
 
 def _handle_list_interactive(args: str) -> None:
@@ -622,6 +623,9 @@ def _start_interactive(use_playwright: bool):
         chart_cache = ChartListCache()
         chart_cache.prefetch_airports()  # Uses major airports + user's top 10
         step.outcome = "running in background"
+
+    # Before the step, so a download's progress doesn't print inside its line
+    ensure_chromium_installed()
 
     with StartupStep("Launching headless browser"):
         headless_session = BrowserSession(headless=True)

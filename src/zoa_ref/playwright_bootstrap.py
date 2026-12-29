@@ -1,11 +1,12 @@
-"""First-run Chromium installation for frozen/standalone builds.
+"""On-demand Chromium installation for frozen/standalone builds.
 
 The GitHub Actions release build does not bundle Chromium — it would bloat
-each archive by ~300-500 MB per platform. Instead, we download it on first
-use into ``~/.zoa-ref/browsers`` via Playwright's own install driver.
+each archive by ~300-500 MB per platform. Instead, we download it when a
+browser is first needed into ``~/.zoa-ref/browsers`` via Playwright's own install driver.
 
-This module must be imported and :func:`ensure_chromium_installed` called
-before any :class:`BrowserSession` is constructed.
+:func:`ensure_chromium_installed` must run before Playwright starts:
+``BrowserSession.start`` calls it, so commands that need no browser never
+download anything, and interactive startup calls it ahead of its browser step.
 """
 
 import json
@@ -123,13 +124,15 @@ def _run_playwright_install() -> None:
 
 
 def ensure_chromium_installed() -> None:
-    """Ensure Playwright's Chromium is installed, downloading on first run.
+    """Ensure Playwright's Chromium is installed, downloading it if it isn't.
 
     - Sets ``PLAYWRIGHT_BROWSERS_PATH`` to ``~/.zoa-ref/browsers`` so every
       subsequent Playwright call uses that location.
     - If Chromium is not yet present, runs the Playwright install driver
       and prints a clear progress message.
-    - Idempotent: safe to call on every launch.
+    - Safe to call again in one process: a later call reads the
+      ``PLAYWRIGHT_BROWSERS_PATH`` set by the first one as a user override and
+      returns at once.
     - Respects a user-provided ``PLAYWRIGHT_BROWSERS_PATH`` override — if
       the env var is already set, assume the user knows what they're doing
       and skip our custom location entirely.
@@ -146,7 +149,7 @@ def ensure_chromium_installed() -> None:
 
     PLAYWRIGHT_BROWSERS_DIR.mkdir(parents=True, exist_ok=True)
     click.echo(
-        "First run: downloading Chromium browser (~150 MB, one-time)...",
+        "Downloading Chromium browser (~150 MB, one-time)...",
         err=True,
     )
     try:

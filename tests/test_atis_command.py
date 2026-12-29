@@ -24,7 +24,6 @@ def fetches(monkeypatch) -> SimpleNamespace:
     monkeypatch.setattr("zoa_ref.commands.record_airport", MagicMock())
     monkeypatch.setattr("zoa_ref.cli.set_console_title", MagicMock())
     monkeypatch.setattr("zoa_ref.cli.reset_terminal_state", MagicMock())
-    monkeypatch.setattr("zoa_ref.cli.ensure_chromium_installed", MagicMock())
     return fakes
 
 
