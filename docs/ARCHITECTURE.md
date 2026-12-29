@@ -58,7 +58,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 `pytest` with `testpaths = ["tests"]` and `test_*.py` files (`pyproject.toml`). New tests go in `tests/` as `test_<area>.py`.
 
 - `tests/test_cifp_*.py`: the CIFP parser in `src/zoa_ref/cifp.py` (altitude, continuation records, fix role, fly-over, geometry, missed approach, navaids, RF arcs, route type, terminators, waypoints), built from `make_cifp_line` in `tests/conftest.py`.
-- `tests/test_cifp_command.py`: the `cifp` command end to end, typed with spaces, dots and transitions.
+- `tests/test_cifp_command.py`: the `cifp` command end to end, typed with spaces, dots and transitions, and its header line.
 - `tests/test_cifp_procedure_names.py`, `tests/test_cifp_approach_types.py`: how a typed or charted name resolves to CIFP ids (`_procedure_id_prefixes`, `_parse_approach_name`), and the `cifp` command end to end.
 - `tests/test_conftest_fixture.py`: the `make_cifp_line` fixture itself.
 - `tests/test_nasr_awy.py`: NASR AWY parsing in `nasr.py`.
@@ -71,6 +71,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - `tests/test_approaches_star_resolution.py`: STAR resolution from CIFP for `approaches` / `apps` (`resolve_star`), on synthetic CIFP files.
 - `tests/test_charts_chart_code.py`: chart-code normalisation in `charts.py`.
 - `tests/test_metar_display.py`: METAR output formatting.
+- `tests/test_shared_page.py`: that every lookup in `commands.py` closes the page it opened on the shared browser session, also when the fetch fails.
 - `tests/test_atis_command.py`: which ATIS fetch `atis all` and `atis <airport>` make, from both front ends.
 - `tests/test_terminal_escapes.py`: that the console title and terminal reset codes (`cli_utils.py`) go only to a terminal.
 - `tests/test_install.py`: the root `install.py` (bin dir choice, source hash and install stamp, alias block upsert, the lock export and the `uv tool install` call), loaded by file path since it is not in the package.

@@ -2,10 +2,12 @@
 
 import re
 import webbrowser
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import click
+from playwright.sync_api import Page
 
 from .atis import ATIS_AIRPORTS, fetch_all_atis, fetch_atis
 from .browser import BrowserSession, _calculate_viewport_size
@@ -75,6 +77,16 @@ from .procedures import (
 )
 from .routes import open_routes_browser, search_routes
 from .scratchpads import get_scratchpads, list_facilities
+
+
+@contextmanager
+def _open_page(session: BrowserSession) -> Iterator[Page]:
+    """Open a page on the session, and close it on every exit."""
+    page = session.new_page()
+    try:
+        yield page
+    finally:
+        page.close()
 
 
 def prompt_procedure_choice(matches: list[ProcedureMatch]) -> ProcedureInfo | None:
@@ -364,10 +376,8 @@ def list_procedures(
         session = headless_session
 
     try:
-        page = session.new_page()
-        by_category = list_all_procedures(page, use_cache=not no_cache)
-        if headless_session is not None:
-            page.close()
+        with _open_page(session) as page:
+            by_category = list_all_procedures(page, use_cache=not no_cache)
     finally:
         if own_session:
             session.stop()
@@ -465,10 +475,8 @@ def handle_sop_command(
         session = headless_session
 
     try:
-        page = session.new_page()
-        procedures = fetch_procedures_list(page, use_cache=not no_cache)
-        if headless_session is not None:
-            page.close()
+        with _open_page(session) as page:
+            procedures = fetch_procedures_list(page, use_cache=not no_cache)
     finally:
         if own_session:
             session.stop()
@@ -625,9 +633,8 @@ def do_icao_lookup(
                 click.echo(f"Failed to retrieve {search_label} codes.", err=True)
         elif headless_session is not None:
             # Use provided headless session
-            page = headless_session.new_page()
-            result = search_func(page, query, use_cache=not no_cache)
-            page.close()
+            with _open_page(headless_session) as page:
+                result = search_func(page, query, use_cache=not no_cache)
             if result:
                 display_func(result)
             else:
@@ -712,9 +719,8 @@ def do_route_lookup(
                     click.echo("Failed to retrieve routes.", err=True)
         else:
             assert headless_session is not None
-            page = headless_session.new_page()
-            result = search_routes(page, departure, arrival)
-            page.close()
+            with _open_page(headless_session) as page:
+                result = search_routes(page, departure, arrival)
             if result:
                 display_routes(
                     result,
@@ -754,30 +760,26 @@ def do_atis_lookup(
         session = headless_session
 
     try:
-        page = session.new_page()
+        with _open_page(session) as page:
+            if show_all:
+                result = fetch_all_atis(page)
+                if result and result.atis_list:
+                    display_atis(result.atis_list)
+                else:
+                    click.echo("Failed to retrieve ATIS.", err=True)
+            elif airport:
+                airport = airport.upper()
+                record_airport(airport)
+                if airport not in ATIS_AIRPORTS:
+                    click.echo(f"Warning: {airport} is not a known ATIS airport")
+                    click.echo(f"Available airports: {', '.join(ATIS_AIRPORTS)}")
+                    return
 
-        if show_all:
-            result = fetch_all_atis(page)
-            if result and result.atis_list:
-                display_atis(result.atis_list)
-            else:
-                click.echo("Failed to retrieve ATIS.", err=True)
-        elif airport:
-            airport = airport.upper()
-            record_airport(airport)
-            if airport not in ATIS_AIRPORTS:
-                click.echo(f"Warning: {airport} is not a known ATIS airport")
-                click.echo(f"Available airports: {', '.join(ATIS_AIRPORTS)}")
-                return
-
-            atis_info = fetch_atis(page, airport)
-            if atis_info:
-                display_atis([atis_info])
-            else:
-                click.echo(f"Failed to retrieve ATIS for {airport}.", err=True)
-
-        if headless_session is not None:
-            page.close()
+                atis_info = fetch_atis(page, airport)
+                if atis_info:
+                    display_atis([atis_info])
+                else:
+                    click.echo(f"Failed to retrieve ATIS for {airport}.", err=True)
     finally:
         if own_session:
             session.stop()
@@ -1140,9 +1142,8 @@ def do_position_lookup(
                     click.echo("Failed to retrieve positions.", err=True)
         else:
             assert headless_session is not None
-            page = headless_session.new_page()
-            result = search_positions(page, query, use_cache=not no_cache)
-            page.close()
+            with _open_page(headless_session) as page:
+                result = search_positions(page, query, use_cache=not no_cache)
             if result:
                 display_positions(result)
             else:
@@ -1177,9 +1178,8 @@ def do_scratchpad_lookup(
                     click.echo("Failed to retrieve facilities list.", err=True)
         else:
             assert headless_session is not None
-            page = headless_session.new_page()
-            facilities = list_facilities(page, use_cache=not no_cache)
-            page.close()
+            with _open_page(headless_session) as page:
+                facilities = list_facilities(page, use_cache=not no_cache)
             if facilities:
                 display_scratchpad_facilities(facilities)
             else:
@@ -1205,9 +1205,8 @@ def do_scratchpad_lookup(
                 click.echo("Failed to retrieve scratchpads.", err=True)
     else:
         assert headless_session is not None
-        page = headless_session.new_page()
-        result = get_scratchpads(page, facility, use_cache=not no_cache)
-        page.close()
+        with _open_page(headless_session) as page:
+            result = get_scratchpads(page, facility, use_cache=not no_cache)
         if result:
             display_scratchpads(result)
         else:

@@ -44,8 +44,6 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
 
 ## Backlog
 
-- [ ] **polish: name the approach type and runway in the `zoa cifp` header.** It reads `SFO - I28R (APPROACH)` because `do_cifp_lookup` passes the raw id, and `get_procedure_detail` in `src/zoa_ref/cifp.py` sets the type and runway only for a typed approach name. Found while fixing names with a space.
-- [ ] **Close a shared session's page in `finally`.** `do_route_lookup` and `do_atis_lookup` in `src/zoa_ref/commands.py` close the page only when nothing raises, so an unexpected error in interactive mode leaves it open. Found by the routes follow-up.
 - [ ] **Replace `nest_asyncio` before Python 3.16.** `enable_nested_event_loops` in `src/zoa_ref/input.py` is the only caller of `nest_asyncio.apply()`, which calls `asyncio.get_event_loop_policy` (`nest_asyncio.py:40`, `:71`), slated for removal in 3.16.
 
   Interactive mode needs it: with Playwright's sync API running, `session.prompt` fails with `asyncio.run() cannot be called from a running event loop` without the patch. One way out is running the prompt on its own thread. Found when moving the call out of module import.

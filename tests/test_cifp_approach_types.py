@@ -104,3 +104,22 @@ def test_fix_uses_approach_label(fix, label):
     uses = cifp.find_fix_uses(fix).procedures
 
     assert [use.approach_type for use in uses] == [label]
+
+
+@pytest.mark.parametrize(
+    ("approach_id", "label"),
+    [
+        ("LDA-C", "LDA"),
+        ("LBC-B", "LOC/DME BC"),
+        ("VDM-A", "VOR/DME"),
+        ("LOC-A", "LOC"),
+        ("NDB-A", "NDB"),
+        ("RNV-A", "RNAV (GPS)"),
+        ("VOR-A", "VOR"),
+        ("L28R", "LOC"),
+        ("X28R", "LDA"),
+        ("H30-Z", "RNAV (RNP)"),
+    ],
+)
+def test_approach_type_from_id(approach_id, label):
+    assert cifp._parse_approach_type(approach_id) == label

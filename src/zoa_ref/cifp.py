@@ -454,6 +454,14 @@ APPROACH_TYPE_CODES = {
     "Z": "MLS",  # Type B/C
 }
 
+# Circling approaches named by three letters ("LDA-C") whose first letter alone
+# would give the wrong type
+CIRCLING_APPROACH_TYPES = {
+    "LDA": "LDA",
+    "LBC": "LOC/DME BC",
+    "VDM": "VOR/DME",
+}
+
 
 def _parse_runway_from_approach_id(approach_id: str) -> str | None:
     """Extract runway from approach ID.
@@ -479,7 +487,7 @@ def _parse_approach_type(approach_id: str) -> str:
     """Get approach type from approach ID.
 
     Args:
-        approach_id: e.g., "H17LZ"
+        approach_id: e.g., "H17LZ" or "VDM-A"
 
     Returns:
         Approach type string (e.g., "RNAV (RNP)")
@@ -487,8 +495,21 @@ def _parse_approach_type(approach_id: str) -> str:
     if not approach_id:
         return "UNKNOWN"
 
+    circling = re.fullmatch(r"([A-Z]{3})-[A-Z]", approach_id)
+    if circling and circling[1] in CIRCLING_APPROACH_TYPES:
+        return CIRCLING_APPROACH_TYPES[circling[1]]
+
     type_code = approach_id[0]
     return APPROACH_TYPE_CODES.get(type_code, "UNKNOWN")
+
+
+def _approach_header(
+    procedure_type: str, identifier: str
+) -> tuple[str | None, str | None]:
+    """Get an approach's type and runway from its id, or (None, None) for a SID or STAR."""
+    if procedure_type != "APPROACH":
+        return None, None
+    return _parse_approach_type(identifier), _parse_runway_from_approach_id(identifier)
 
 
 def parse_approach_record(line: str) -> CifpApproachFix | None:
@@ -1679,8 +1700,6 @@ def get_procedure_detail(
 
     proc_id_prefixes: list[str]
     approach_id: str | None = None
-    approach_type: str | None = None
-    runway: str | None = None
 
     # An approach name means one approach id, whose legs alone are used
     approach = _parse_approach_name(procedure_name)
@@ -1689,8 +1708,6 @@ def get_procedure_detail(
         if not approach_id:
             return None
         proc_id_prefixes = [approach_id]
-        approach_type = _parse_approach_type(approach_id)
-        runway = approach[1]
     else:
         proc_id_prefixes = _procedure_id_prefixes(procedure_name)
 
@@ -1801,6 +1818,7 @@ def get_procedure_detail(
 
     # Determine identifier
     identifier = proc_id_prefixes[0] if proc_id_prefixes else procedure_name
+    approach_type, runway = _approach_header(procedure_type, identifier)
 
     return CifpProcedureDetail(
         airport=airport,

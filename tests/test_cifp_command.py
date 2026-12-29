@@ -18,6 +18,7 @@ APPROACHES = [
     ("I07L", "APSVL"),
     ("I07R", "APSVR"),
     ("H07LY", "APSVY"),
+    ("VDM-A", "APVDM"),
 ]
 ROUTES = [
     ("E", "BDEGA4", "2", "", "STARC"),
@@ -137,3 +138,18 @@ def test_unknown_runway_is_not_found(separate_words):
     assert "Looking up procedure: SFO ILS 99..." in output
     assert "Procedure 'ILS 99' not found for SFO" in output
     assert "Matched" not in output
+
+
+@pytest.mark.parametrize(
+    ("typed", "header"),
+    [
+        ("ILS 28R", "SFO - I28R (ILS APPROACH RWY 28R)"),
+        ("I28R", "SFO - I28R (ILS APPROACH RWY 28R)"),
+        ("RNAV Y 28R", "SFO - H28RY (RNAV (RNP) APPROACH RWY 28R)"),
+        ("VDM-A", "SFO - VDM-A (VOR/DME APPROACH)"),
+        ("BDEGA4", "SFO - BDEGA4 (STAR)"),
+        ("CNDEL5", "SFO - CNDEL5 (SID)"),
+    ],
+)
+def test_header_line(typed, header):
+    assert f"  {header}" in run_cifp(typed, separate_words=False).splitlines()
