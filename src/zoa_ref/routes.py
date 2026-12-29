@@ -79,9 +79,13 @@ def _fill_and_search(
         print("Warning: Page load timeout, departure input not found")
         return False
 
-    # Wait for search results to load
+    # The page goes network-idle before the search has run. The app fills in the
+    # departure box when the search finishes, with or without results.
     try:
-        page.wait_for_load_state("networkidle", timeout=10000)
+        page.wait_for_function(
+            "() => document.querySelector('#departureInput')?.value !== ''",
+            timeout=timeout,
+        )
     except PlaywrightTimeout:
         print("Warning: Timeout waiting for route search to complete")
         return False
@@ -91,29 +95,36 @@ def _fill_and_search(
 
 def _find_tables_after_h1(page: Page, h1_text: str) -> list:
     """
-    Find all tables that follow an H1 with the given text.
+    Find all tables between the H1 with the given text and the next H1.
 
-    Returns tables between this H1 and the next H1 (or end of content).
+    Matches in document order rather than among the H1's siblings, because the
+    page wraps some headings in their own container together with a button.
     """
+    return page.locator(
+        f"xpath=//table[preceding::h1[1][contains(normalize-space(.), '{h1_text}')]]"
+    ).all()
+
+
+def _click_and_wait(page: Page, button_text: str, selector: str) -> None:
+    """Click a toggle button and wait for more matches of selector.
+
+    Does nothing if the page lacks the button or its label ends in "(0)", which
+    means it has nothing more to show.
+    """
+    button = page.locator("button", has_text=button_text)
+    if button.count() == 0 or "(0)" in button.first.inner_text():
+        return
+
+    before = page.locator(selector).count()
+    button.first.click()
     try:
-        h1 = page.locator(f"h1:has-text('{h1_text}')").first
-        if h1.count() == 0:
-            return []
-
-        # Get all following siblings that are tables, stopping at next H1
-        tables = []
-        siblings = h1.locator("xpath=following-sibling::*")
-        for i in range(siblings.count()):
-            sibling = siblings.nth(i)
-            tag = sibling.evaluate("el => el.tagName")
-            if tag == "H1":
-                break  # Stop at next H1
-            if tag == "TABLE":
-                tables.append(sibling)
-
-        return tables
-    except Exception:
-        return []
+        page.wait_for_function(
+            "([selector, before]) => document.querySelectorAll(selector).length > before",
+            arg=[selector, before],
+            timeout=5000,
+        )
+    except PlaywrightTimeout:
+        print(f"Warning: Timeout waiting for '{button_text}'")
 
 
 def _scrape_tec_aar_adr_table(page: Page) -> list[TecAarAdrRoute]:
@@ -147,11 +158,15 @@ def _scrape_tec_aar_adr_table(page: Page) -> list[TecAarAdrRoute]:
 
 
 def _scrape_loa_rules_table(page: Page) -> list[LoaRule]:
-    """Scrape the LOA Rules table (under 'LOA Rules' H1)."""
+    """Scrape the LOA table (under 'LOA Routes' H1).
+
+    The page leaves out the RNAV column when no row uses it, and shows RNAV as a
+    check mark icon rather than text.
+    """
     rules = []
 
     try:
-        tables = _find_tables_after_h1(page, "LOA Rules")
+        tables = _find_tables_after_h1(page, "LOA Routes")
         if not tables:
             return rules
 
@@ -161,12 +176,13 @@ def _scrape_loa_rules_table(page: Page) -> list[LoaRule]:
         # Skip header row
         for row in rows[1:]:
             cells = row.locator("td").all()
-            if len(cells) >= 3:
+            if len(cells) >= 2:
+                has_rnav = len(cells) >= 3 and cells[1].locator("svg").count() > 0
                 rules.append(
                     LoaRule(
                         route=cells[0].inner_text().strip(),
-                        rnav=cells[1].inner_text().strip(),
-                        notes=cells[2].inner_text().strip(),
+                        rnav="Yes" if has_rnav else "",
+                        notes=cells[-1].inner_text().strip(),
                     )
                 )
     except Exception:
@@ -184,11 +200,15 @@ def _scrape_real_world_and_recent_flights(
     Both are under the 'Real World Routes' H1:
     - First table: Real World Routes
     - Second table: Recent Flights
+
+    The page hides infrequent routes and recent flights behind buttons.
     """
     routes = []
     flights = []
 
     try:
+        _click_and_wait(page, "Show Infrequent Routes", "table tr")
+        _click_and_wait(page, "Show Individual Flights", "table")
         tables = _find_tables_after_h1(page, "Real World Routes")
 
         # First table: Real World Routes
