@@ -58,6 +58,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 `pytest` with `testpaths = ["tests"]` and `test_*.py` files (`pyproject.toml`). New tests go in `tests/` as `test_<area>.py`.
 
 - `tests/test_cifp_*.py`: the CIFP parser in `src/zoa_ref/cifp.py` (altitude, continuation records, fix role, fly-over, geometry, missed approach, navaids, RF arcs, route type, terminators, waypoints), built from `make_cifp_line` in `tests/conftest.py`.
+- `tests/test_cifp_procedure_names.py`, `tests/test_cifp_approach_types.py`: how a typed or charted name resolves to CIFP ids (`_procedure_id_prefixes`, `_parse_approach_name`), and the `cifp` command end to end.
 - `tests/test_conftest_fixture.py`: the `make_cifp_line` fixture itself.
 - `tests/test_nasr_awy.py`: NASR AWY parsing in `nasr.py`.
 - `tests/test_airways.py`: CIFP airway parsing in `airways.py`, its split into continuous segments, and the `airway` output in `display.py`.

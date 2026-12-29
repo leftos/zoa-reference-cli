@@ -119,7 +119,7 @@ def analyze_approach(airport: str, chart_name: str) -> ApproachAnalysis | None:
     chart_name_upper = chart_name.upper()
 
     # Determine expected approach type prefixes (may have multiple)
-    # CIFP uses 'H' for RNAV/GPS and 'R' for RNAV, but charts may be named inconsistently
+    # CIFP codes RNAV (RNP) as 'H' and RNAV (GPS) as 'R'; a chart name may say only RNAV, so both are tried.
     type_prefixes: list[str] = []
     if (
         "RNAV" in chart_name_upper

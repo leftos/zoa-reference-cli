@@ -22,8 +22,6 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
 - [ ] **`zoa route` shows no LOA rules or real-world routes (#3).** The site now wraps two headings in their own container, so `_find_tables_after_h1` in `src/zoa_ref/routes.py` finds no table. PR #3 (jimpdx) fixes it, merges cleanly, passes its checks, and was tried against the live site: `route SFO LAX` lists 14 LOA rules and 20 real-world routes.
 
   Left for a follow-up on top of it: its four tests skip unless Playwright's default browser folder is filled, since they don't look in `~/.zoa-ref/browsers`; and a section whose table can't be read should say so instead of "No routes found." The page shows a heading only when it has a table, so a heading without one is always a failure.
-- [ ] **CIFP approach codes H and R are labelled the wrong way.** `H` is RNAV (RNP) and `R` is RNAV (GPS); `APPROACH_TYPE_CODES` and two `type_map` tables in `src/zoa_ref/cifp.py` have them swapped. "RNAV" should try both without ever mixing two approaches' legs, and the letter in `RNAV Y 28R` has to count.
-- [ ] **Procedures named after a two-word navaid aren't found by chart name.** `BIG SUR THREE` finds nothing where `BSR3` works. The one-word name pattern is written out four times in `src/zoa_ref/cifp.py` (`get_star_data`, `get_dp_data`, `find_matching_procedures`, `get_procedure_detail`).
 
 ### NCT route lookup
 
