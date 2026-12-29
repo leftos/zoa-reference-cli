@@ -25,7 +25,8 @@ The rule that shapes it: command logic lives once in `commands.py`, and both the
 | Prove an install route ships the data file | `pyproject.toml` (package data) → `build_exe.py` (`--add-data`) → run `zoa xfer morgan SFO J` from a built wheel and from the frozen exe, with `PLAYWRIGHT_BROWSERS_PATH` set so `main` doesn't download Chromium | none |
 | Change the checkout install or `run.py` | `install.py` (`ensure_installed`, `choose_bin_dir`, `offer_aliases`) → `run.py` → `tests/test_install.py` | [`../README.md`](../README.md) (From a checkout) |
 | Change how NCT handoff data is drafted from the PDFs | `tools/extract_nct_routes.py` (`capture_pdf`, then `normalize`) → `tests/test_extract_nct_routes.py` → `tests/fixtures/nct_extract/` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
-| Correct a value in the NCT data, or review a new SOP or LOA version | `tools/nct_corrections.json` → `tools/apply_nct_review.py` → `src/zoa_ref/data/nct_routes.json` → `tests/test_nct_routes_data.py` | [`plans/nct-data-rulings.md`](plans/nct-data-rulings.md) |
+| Correct a value in the NCT data, or review a new SOP or LOA version | `tools/nct_corrections.json` → `tools/apply_nct_review.py` (`--sop`, `--loa`: the PDFs as downloaded) → `src/zoa_ref/data/nct_routes.json` → `tests/test_apply_nct_review.py`, `tests/test_nct_routes_data.py` | [`plans/nct-data-rulings.md`](plans/nct-data-rulings.md) |
+| Tell whether a source PDF changed, or stamp a new version | `src/zoa_ref/data/nct_routes.json` (`source`) → `tools/apply_nct_review.py` (`stamp_source`) → `src/zoa_ref/cache.py` (`get_newest_procedure_pdf`) → `src/zoa_ref/nct_routes.py` (`stale_documents`) → `src/zoa_ref/commands.py` (`_stale_document_notices`) → `tests/test_nct_stale_source.py` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
 | Change which NCT rows apply under a flow, or how conflicts are judged | `src/zoa_ref/nct_routes.py` → `tests/test_nct_routes.py` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
 | Change what `zoa xfer` answers or how it prints | `src/zoa_ref/nct_routes.py` (`lookup`) → `src/zoa_ref/display.py` (`format_xfer_line`, `display_xfer`) → `src/zoa_ref/commands.py` (`do_xfer_lookup`, `_printed_answer`) → the five command registries → `tests/test_nct_xfer.py`, `tests/test_nct_pacp.py` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
 | Change how the NCT flows are stored, shown or set (`zoa flow`) | `src/zoa_ref/flow_setting.py` → `src/zoa_ref/commands.py` (`do_flow`, `resolve_xfer_flows`) → `tests/test_flow_setting.py`, `tests/test_flow_setting_lock.py` | none |
@@ -46,6 +47,8 @@ Modules are flat in `src/zoa_ref/`; the import graph below was read from the `fr
 
   It also decides which rows are reciprocal or in conflict (`find_reciprocals`, `conflicts`, `conflicts_by_row`, `conflicts_in_file`), pairing two printings of one item by `pairing_key` where a lookup matches by `item_key`, and `lookup` answers an `XferQuery` with an `XferAnswer`: the rows that match the target, with a catch-all row answering only for the classes no named row covers. `do_xfer_lookup` in `commands.py` is the one command that calls `lookup`, as `zoa xfer`; `display.py` prints the answer (`format_xfer_line`, `display_xfer`).
 
+  `stale_documents` in `nct_routes.py`, which imports `cache.py` for it, lists the source documents whose newest cached PDF differs from the data's source stamp, and `do_xfer_lookup` prints a line for each.
+
   `charts.py` uses the charts API and `pypdf`; `procedures.py` extracts SOP PDF text. `approaches.py` reads both `charts.py` and `cifp.py`; `charts.py` in turn imports `approaches.py`, `cifp.py`, `fuzzy.py` and `navaids.py`.
 - **Browser** (`browser.py`, `playwright_bootstrap.py`, `hotkey.py`): `BrowserSession` wraps Playwright's sync API; `playwright_bootstrap.py`, called from `cli.py`'s `main` on every launch, points Playwright at `~/.zoa-ref/browsers` and downloads Chromium there on first run; `hotkey.py` is Windows-only (ctypes) global-hotkey focus management.
 - **Data** (`cifp.py`, `nasr.py`, `navaids.py`, `waypoints.py`): `cifp.py` downloads and parses FAA CIFP; `nasr.py` downloads and parses NASR (navaids, airways); `navaids.py` re-exports navaid functions from `nasr.py` and adds aliasing; `waypoints.py` builds coordinate lookups from CIFP and navaids. `cifp.py` imports `cache.py` and `navaids.py`; `nasr.py` imports `cache.py`.
@@ -55,11 +58,14 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 
 - **Dev tools** (`tools/`): scripts that are not part of the package and don't ship. `tools/extract_nct_routes.py` drafts NCT handoff data from the SOP and LOA PDFs, using `pdfplumber` from the `extract` dependency group: `uv run --group extract python tools/extract_nct_routes.py --sop <pdf> --loa <pdf> --out <json>`. `tools/apply_nct_review.py` applies `tools/nct_corrections.json` to that draft and writes the reviewed `src/zoa_ref/data/nct_routes.json`.
 
+  The applier's `--sop` and `--loa` take the reviewed PDFs as downloaded, named by their file id, from `~/.zoa-ref/cache/procedures/pdfs/<cycle>/`, and it records each one's file id and SHA-256 in `source`.
+
   `tools/check_nct_reciprocals.py` writes the errata list, `docs/nct-errata.md`, from that data and `tools/nct_errata_known.md`: `uv run python tools/check_nct_reciprocals.py [--out PATH]`. It prints one summary line and exits 0 even when it finds mismatches. `nct_routes.py` judges each pair; the tool aggregates and renders that, and its one judgement of its own pairs the lines `nct_routes.py` left uncovered into two-receiver claims. Nothing in `src/zoa_ref/` may import from `tools/`.
 
 ## Integration Footguns
 
 - **NCT corrections are bound to one draft.** `tools/nct_corrections.json` opens with an `expect_draft` hash, so any change to the extractor's output fails `tools/apply_nct_review.py` until the draft is reviewed again and the hash updated. A new document version needs that review; `docs/plans/nct-data-rulings.md` is its starting point.
+- **The source stamp hashes the PDF as downloaded.** `stale_documents` and `tools/apply_nct_review.py` use the files under `procedures/pdfs/<cycle>/`; the renamed copies under `processed/` are rewritten and never match.
 - **The errata list is generated and compared byte for byte.** `docs/nct-errata.md` is never edited by hand, and `tests/test_check_nct_reciprocals.py` fails when it is stale. A change to `src/zoa_ref/data/nct_routes.json`, to the matching in `nct_routes.py` or to `tools/nct_errata_known.md` needs `tools/check_nct_reciprocals.py` rerun.
 - **`rows_for` needs every row.** It decides which tables a specific flow displaces from the rows it is given, so passing it a pre-filtered list changes the answer. A lookup narrows with `applicable_rows` over all rows and filters by sector, destination or class afterwards, and judges a row's conflicts with `conflicts_in_file`, which reads the whole packaged file for the same reason.
 - **Piped output is UTF-8.** NCT rows print arrows that a legacy code page can't encode, so `main` in `cli.py` calls `_use_utf8_output` to reconfigure stdout and stderr for every command.
@@ -102,11 +108,12 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - `tests/test_input_nested_loops.py`: that importing `input.py` leaves asyncio unpatched and interactive startup patches it before any browser.
 - `tests/test_procedure_query.py`: section and search term parsing in `ProcedureQuery` (`procedures.py`).
 - `tests/test_extract_nct_routes.py`: the dev-only `tools/extract_nct_routes.py`, loaded by file path, fed saved page captures from `tests/fixtures/nct_extract/` so it needs neither the PDFs nor `pdfplumber`.
-- `tests/test_apply_nct_review.py`: the corrections applier and its guards, on small synthetic drafts.
+- `tests/test_apply_nct_review.py`: the corrections applier, its guards and its source stamp, on small synthetic drafts and PDFs.
 - `tests/test_nct_routes_data.py`: the committed `src/zoa_ref/data/nct_routes.json` against the owner's rulings and values typed from the pages.
 - `tests/test_nct_pacp.py`: which P-ACP lines an `xfer` answer counts, and how `--pacp` prints them.
 - `tests/test_nct_routes.py`: the core in `nct_routes.py` (which rows apply under each flow set, specific-flow displacement, reciprocals and conflicts).
 - `tests/test_nct_xfer.py`: `zoa xfer`: target matching, catch-all and airport-filed rows, flow assumption, and the output lines.
+- `tests/test_nct_stale_source.py`: the `xfer` lines about a downloaded SOP or LOA that differs from the reviewed one. The autouse `nct_pdfs_dir` fixture in `tests/conftest.py` keeps every test away from the real PDF cache.
 - `tests/test_flow_setting.py`: the stored flows in `flow_setting.py`, the `flow` command and the flow notices of `xfer`. The `nct_flows_file` fixture in `tests/conftest.py` keeps every test away from the real setting.
 - `tests/test_flow_setting_lock.py`: the lock around the flows file; it exercises the lock of the platform it runs on, so the Windows lock needs Windows.
 - `tests/test_interactive_args.py`: option parsing in interactive mode (`parse_interactive_args`) and what `xfer` and `flow` refuse.

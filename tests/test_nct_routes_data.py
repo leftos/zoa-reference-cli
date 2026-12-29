@@ -50,8 +50,18 @@ def rows(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 def test_source_stamp(data: dict[str, Any]) -> None:
     assert data["source"] == {
-        "sop": {"version": "1.13", "date": "04SEP2025"},
-        "loa": {"version": "CHG08", "date": "07AUG2025"},
+        "sop": {
+            "version": "1.13",
+            "date": "04SEP2025",
+            "file": "7576a83b-5e65-11e9-8010-2a32edb55910",
+            "sha256": "e21eb4c3294c1a0fac60bba11b5a30dffa5e2d08c46b06437c43a8ed96d95f10",
+        },
+        "loa": {
+            "version": "CHG08",
+            "date": "07AUG2025",
+            "file": "0e7f63e3-ae45-11ea-aa39-2a32edb55910",
+            "sha256": "4cef040b6215e1b58d49ab93740775c1b1ced73e3430c8dec48e0f8c007bbd2b",
+        },
     }
 
 

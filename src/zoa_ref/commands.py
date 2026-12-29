@@ -79,6 +79,7 @@ from .nct_routes import (
     named_areas,
     names_every_area,
     parse_flows,
+    stale_documents,
 )
 from .positions import open_positions_browser, search_positions
 from .procedures import (
@@ -1876,6 +1877,18 @@ def _assumed_flow_notices(
     ]
 
 
+_DOCUMENT_NAMES = {"sop": "NCT SOP", "loa": "NCT-ZOA LOA"}
+
+
+def _stale_document_notices() -> list[str]:
+    """Name each downloaded document that differs from the one the data was reviewed from."""
+    return [
+        f"Your downloaded {_DOCUMENT_NAMES[doc.key]} differs from the one this data "
+        f"was reviewed from ({doc.version}, {doc.date}). Check the answer against it."
+        for doc in stale_documents()
+    ]
+
+
 def do_xfer_lookup(query: XferQuery, flow_arg: str | None) -> bool:
     """Look up an NCT handoff row and print the answer.
 
@@ -1893,6 +1906,7 @@ def do_xfer_lookup(query: XferQuery, flow_arg: str | None) -> bool:
         click.echo(str(exc), err=True)
         return False
     notices += _assumed_flow_notices(query, answer, chosen, assumed)
+    notices += _stale_document_notices()
     for notice in notices:
         click.echo(notice, err=True)
     display_xfer(query, answer, chosen)

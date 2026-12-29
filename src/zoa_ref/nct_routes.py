@@ -7,6 +7,7 @@ caller gets the same answer.
 from __future__ import annotations
 
 import functools
+import hashlib
 import itertools
 import json
 import re
@@ -15,6 +16,8 @@ from collections.abc import Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from pathlib import Path
 from typing import Any, NamedTuple
+
+from zoa_ref.cache import get_newest_procedure_pdf
 
 Row = dict[str, Any]
 _Coverage = dict[tuple[Any, ...], dict[str, set[tuple[str, str]]]]
@@ -64,6 +67,17 @@ class UnknownSectorError(ValueError):
 
 class UnknownClassError(ValueError):
     """An aircraft class no row of the file carries."""
+
+
+class StaleDocument(NamedTuple):
+    """A reviewed document whose downloaded copy differs, with the reviewed version and date.
+
+    ``key`` is the document's key in the data's ``source``: sop or loa.
+    """
+
+    key: str
+    version: str
+    date: str
 
 
 class Mismatch(NamedTuple):
@@ -216,6 +230,21 @@ def load_data() -> dict[str, Any]:
         FileNotFoundError: The packaged data file is missing.
     """
     return json.loads(DATA_PATH.read_text(encoding="utf-8"))
+
+
+def stale_documents() -> list[StaleDocument]:
+    """Find the documents whose newest downloaded copy isn't the reviewed one.
+
+    Returns:
+        One entry per differing document, in the order of ``source``. A document with
+        no readable copy isn't listed.
+    """
+    stale = []
+    for key, source in load_data()["source"].items():
+        pdf = get_newest_procedure_pdf(source["file"])
+        if pdf is not None and hashlib.sha256(pdf).hexdigest() != source["sha256"]:
+            stale.append(StaleDocument(key, source["version"], source["date"]))
+    return stale
 
 
 def item_key(text: str) -> str:

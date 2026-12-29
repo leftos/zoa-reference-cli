@@ -18,6 +18,7 @@ Terms the docs and plans use in a project-specific or uncommon sense.
 - **Reciprocal**: the entry row in the receiving sector's table for a handoff that the sending sector's table lists as an exit row, or the other way round.
 - **Reciprocal check**: comparing a sector's exit row with the neighbouring sector's matching entry row to find where the two tables disagree.
 - **RV**: in an NCT exit route, the aircraft can be direct or on a vector (SOP §1-13).
+- **Source stamp**: the `source` block of `nct_routes.json`: each reviewed document's version and date, and the file id and SHA-256 of its PDF as downloaded.
 - **Specific flow**: a flow that is a subset of another: SFO10 and SFO19 under SFOE, OAKE and SJCE under SFOW. An OAKE or SJCE table replaces the sector's SFOW table; SFO10 and SFO19 replace row by row.
 - **Two receivers claimed**: an errata line where one sector's exit table names one receiver and the other sector's entry table claims the same item and class, and neither side prints the other.
 - **ZOA**: Oakland ARTCC, also called Oakland Center.

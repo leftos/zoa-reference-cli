@@ -138,6 +138,14 @@ def nct_flows_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
+@pytest.fixture(autouse=True)
+def nct_pdfs_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Keep the cached procedure PDFs in the test's own folder, away from the developer's."""
+    path = tmp_path / "zoa-ref" / "procedures" / "pdfs"
+    monkeypatch.setattr("zoa_ref.cache.get_procedure_pdfs_dir", lambda: path)
+    return path
+
+
 @pytest.fixture
 def synthetic_sid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
     """Point the CIFP reader at a one-SID file, so a test doesn't depend on the AIRAC cycle.

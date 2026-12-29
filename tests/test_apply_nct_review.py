@@ -31,6 +31,10 @@ def _load_applier() -> ModuleType:
 applier = _load_applier()
 
 
+SOP_NAME = "11111111-1111-1111-1111-111111111111.pdf"
+LOA_NAME = "22222222-2222-2222-2222-222222222222.pdf"
+
+
 def _row(row_id: str = "r1", **fields: Any) -> dict[str, Any]:
     row = {
         "id": row_id,
@@ -272,6 +276,10 @@ def test_main_guard_failure_exits_1_and_writes_nothing(
             str(draft_path),
             "--corrections",
             str(corrections),
+            "--sop",
+            str(_pdf(tmp_path, SOP_NAME)),
+            "--loa",
+            str(_pdf(tmp_path, LOA_NAME)),
             "--out",
             str(out),
         ]
@@ -279,6 +287,63 @@ def test_main_guard_failure_exits_1_and_writes_nothing(
     assert code == 1
     assert not out.exists()
     assert "op 1 (set r1 altitude)" in capsys.readouterr().err
+
+
+def _pdf(folder: Path, name: str) -> Path:
+    path = folder / name
+    path.write_bytes(name.encode("utf-8"))
+    return path
+
+
+def _run_main(tmp_path: Path, sop: Path, loa: Path) -> tuple[int, Path]:
+    """Run the applier on a draft stamped for both documents, with no corrections."""
+    draft = _draft()
+    draft["source"] = {
+        "sop": {"version": "1.13", "date": "04SEP2025"},
+        "loa": {"version": "CHG08", "date": "07AUG2025"},
+    }
+    draft_path = tmp_path / "draft.json"
+    draft_path.write_text(json.dumps(draft), encoding="utf-8")
+    corrections = tmp_path / "corrections.json"
+    corrections.write_text(json.dumps([_bind(draft)]), encoding="utf-8")
+    out = tmp_path / "out.json"
+    paths = {"--draft": draft_path, "--corrections": corrections, "--out": out}
+    paths |= {"--sop": sop, "--loa": loa}
+    code = applier.main([str(part) for pair in paths.items() for part in pair])
+    return code, out
+
+
+def test_main_stamps_each_reviewed_pdf(tmp_path: Path) -> None:
+    sop = _pdf(tmp_path, SOP_NAME)
+    loa = _pdf(tmp_path, LOA_NAME)
+    code, out = _run_main(tmp_path, sop, loa)
+    assert code == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["source"] == {
+        "sop": {
+            "version": "1.13",
+            "date": "04SEP2025",
+            "file": sop.stem,
+            "sha256": hashlib.sha256(sop.read_bytes()).hexdigest(),
+        },
+        "loa": {
+            "version": "CHG08",
+            "date": "07AUG2025",
+            "file": loa.stem,
+            "sha256": hashlib.sha256(loa.read_bytes()).hexdigest(),
+        },
+    }
+
+
+@pytest.mark.parametrize("renamed", ["sop", "loa"])
+def test_main_refuses_a_pdf_not_named_by_its_uuid(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], renamed: str
+) -> None:
+    pdfs = {"sop": _pdf(tmp_path, SOP_NAME), "loa": _pdf(tmp_path, LOA_NAME)}
+    pdfs[renamed] = _pdf(tmp_path, "NCT_SOP.pdf")
+    code, out = _run_main(tmp_path, pdfs["sop"], pdfs["loa"])
+    assert code == 1
+    assert not out.exists()
+    assert "~/.zoa-ref/cache/procedures/pdfs/<cycle>/" in capsys.readouterr().err
 
 
 def test_set_applies() -> None:

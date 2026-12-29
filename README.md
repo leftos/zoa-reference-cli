@@ -152,6 +152,8 @@ A lookup takes each area's flows (Bay, Sacramento, Reno) from `--flow`, then fro
 
 Otherwise it names an area that took its default only when another flow there would change the answer, and names stored flows set more than 12 hours ago with their age.
 
+The answers come from data reviewed from one version of the NCT SOP and the NCT-ZOA LOA. When `zoa sop` has downloaded either document and the newest cycle's copy differs from the reviewed one, a line on stderr says so. `zoa xfer` never downloads a document, and with no readable copy it says nothing.
+
 ### NCT Flows
 
 Show or set the flows that `zoa xfer` uses:
@@ -356,6 +358,7 @@ Available interactive commands:
 ### Xfer Command
 - `-f, --flow FLOWS` - Flows to use, such as `SFOW,SMFN`; repeatable
 - `-e, --entry` - Rows into the sector instead of out of it
+- `--pacp` - Print the P-ACP lines that may apply instead of only their count
 
 ### Scratchpad Command
 - `--list` - List available facilities

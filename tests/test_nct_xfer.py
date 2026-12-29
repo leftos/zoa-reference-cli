@@ -180,6 +180,8 @@ def test_piped_stdout_keeps_the_arrows(tmp_path):
         **os.environ,
         "PYTHONIOENCODING": "cp1252",
         "PLAYWRIGHT_BROWSERS_PATH": str(tmp_path),
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
     }
     command = [
         sys.executable,

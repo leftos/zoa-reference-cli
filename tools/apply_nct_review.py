@@ -6,9 +6,12 @@ op binds the list to that draft's hash, so a re-extract from a new document
 version fails loud and gets a new review (docs/plans/nct-data-rulings.md is its
 starting point). Each later op also guards on the value it expects to find. The
 output is written by the extractor's own writer, so the two formats can't drift.
+Each reviewed PDF is stamped into ``source`` by name and SHA-256.
 
     uv run python tools/apply_nct_review.py --draft .tmp/nct_routes.draft.json \
         --corrections tools/nct_corrections.json \
+        --sop ~/.zoa-ref/cache/procedures/pdfs/<cycle>/<sop-uuid>.pdf \
+        --loa ~/.zoa-ref/cache/procedures/pdfs/<cycle>/<loa-uuid>.pdf \
         --out src/zoa_ref/data/nct_routes.json
 """
 
@@ -19,6 +22,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import re
 import string
 import sys
 from collections.abc import Callable
@@ -46,6 +50,7 @@ OUTPUT_KEYS = (
 )
 _ADDED_KEYS = {"flow_parents": {}, "rules": []}
 _LABEL_KEYS = ("op", "id", "sector", "page", "letter", "field")
+_UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 
 Data = dict[str, Any]
 
@@ -298,6 +303,33 @@ def apply_review(draft: Data, corrections: list[Data]) -> Data:
     return {key: data[key] for key in OUTPUT_KEYS}
 
 
+def _pdf_stamp(pdf: Path) -> Data:
+    """Name a reviewed PDF by its file id and the SHA-256 of its bytes."""
+    if not _UUID.fullmatch(pdf.stem):
+        raise ReviewError(
+            f"{pdf.name} isn't named by its file id; pass the file as downloaded, "
+            "from ~/.zoa-ref/cache/procedures/pdfs/<cycle>/"
+        )
+    return {"file": pdf.stem, "sha256": hashlib.sha256(pdf.read_bytes()).hexdigest()}
+
+
+def stamp_source(source: Data, pdfs: dict[str, Path]) -> Data:
+    """Add each reviewed PDF's file id and digest to its document's source entry.
+
+    Args:
+        source: The version and date of each document; it isn't changed.
+        pdfs: Each document's PDF as downloaded, by its key in ``source``.
+
+    Returns:
+        The source entries with ``file`` and ``sha256`` added.
+
+    Raises:
+        ReviewError: A PDF isn't named by its file id.
+        OSError: A PDF can't be read.
+    """
+    return {doc: {**source[doc], **_pdf_stamp(pdf)} for doc, pdf in pdfs.items()}
+
+
 def _load_extractor() -> ModuleType:
     """Load the extractor by path, since ``tools/`` is not a package."""
     spec = importlib.util.spec_from_file_location("extract_nct_routes", EXTRACTOR)
@@ -317,6 +349,12 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--corrections", type=Path, required=True, help="The corrections JSON"
     )
+    parser.add_argument(
+        "--sop", type=Path, required=True, help="The reviewed SOP PDF, as downloaded"
+    )
+    parser.add_argument(
+        "--loa", type=Path, required=True, help="The reviewed LOA PDF, as downloaded"
+    )
     parser.add_argument("--out", type=Path, required=True, help="The reviewed file")
     return parser.parse_args(argv)
 
@@ -332,6 +370,9 @@ def main(argv: list[str] | None = None) -> int:
         draft = _read_json(args.draft)
         corrections = _read_json(args.corrections)
         reviewed = apply_review(draft, corrections)
+        reviewed["source"] = stamp_source(
+            reviewed["source"], {"sop": args.sop, "loa": args.loa}
+        )
         extractor = _load_extractor()
     except (ReviewError, OSError, json.JSONDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)
