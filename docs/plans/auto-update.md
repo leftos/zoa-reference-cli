@@ -22,14 +22,14 @@ Design for updating the app by itself, for users who opt in. `branch: feat/auto-
 
 ## Mechanism
 
-Measured on Windows; commands and figures are in [auto-update-measurements.md](./auto-update-measurements.md). macOS and Linux are from documentation only.
+Measured on Windows; commands and figures are in [auto-update-measurements.md](./auto-update-measurements.md). macOS and Linux are from documentation only. The rules the code must keep, and the owner's rulings on trust, fallback and bad versions, are in [auto-update-invariants.md](./auto-update-invariants.md).
 
-- **Hand over, never replace.** An update is unpacked to `~/.zoa-ref/versions/<commit>/`. The installed program looks there at start, before its heavy imports, and runs the newest complete version as a child, passing arguments, console, standard handles and exit code through. That adds about 70 ms to a start.
+- **Hand over, never replace.** An update is unpacked to `~/.zoa-ref/versions/<commit>/`. The installed program reads one pointer file at start, before its heavy imports, and runs the version it names as a child, passing arguments, console, standard handles and exit code through. That adds about 70 ms to a start.
 
   Swapping the installed folder is out: it crashed an open session. `uv tool upgrade` is out: it fails under a running copy, can leave a broken install, and installs `main` rather than the tested release.
 - **One download for both installs.** A uv install hands over to the same standalone build. Platforms without one (Intel Macs, ARM Linux) are only told that a new version exists.
-- **Complete or not.** The archive's SHA-256 is checked against the release before unpacking, and the rename into `versions/` is what marks it complete. If the new version can't start, the installed one runs the command and skips the bad one from then on.
-- **`os.execv` can't be used on Windows**: it returns at once while the new copy still holds the console. The parent waits and ignores Ctrl+C, which the child handles.
+- **Complete or not.** The archive's SHA-256 is checked against the release before unpacking, and only the pointer, written after a test start, makes a version runnable. If the new version can't start, the one before it runs the command, or else the installed one, and the bad one is skipped from then on.
+- **The parent starts a child and waits, on every platform.** `os.execv` returns at once on Windows while the new copy still holds the console, and on macOS and Linux it would leave nobody to fall back. The parent records Ctrl+C, which the child handles.
 - **An installed copy newer than the download wins.** Each download records which installed commit it was made for.
 - **Two versions are kept**, the current and the one before; each takes about 141 MB.
 - **A release can be missing for about 18 seconds** while one is published. The app treats that as "no update", and the workflow stops a newer push from interrupting a publish halfway.
@@ -39,7 +39,7 @@ The last three are the orchestrator's choices, open to the owner.
 ## Steps
 
 1. Release workflow: run the test suite first, record the commit in the build, and never interrupt a publish.
-2. Invariant pass by a read-only `oracle` over the hand-over: several copies at once, two downloads at once, a killed process, a damaged version, and what may write to `~/.zoa-ref/versions`.
+2. Invariant pass by a read-only `oracle` over the hand-over. Done: [auto-update-invariants.md](./auto-update-invariants.md).
 3. Hand-over at start, with the fallback, proven with two frozen builds.
 4. Check and download: the release query, the checksum, the unpack, and clearing old versions.
 5. The front ends: the opt-in question, `setupdate on|off`, `zoa update`, `update` in interactive mode, and the line one-shot commands print.
