@@ -8,8 +8,10 @@ from .charts import ChartMatch
 from .cifp import CifpProcedureDetail, FixUsesResult, ProcedureLeg
 from .descent import DescentMode, DescentResult, FixDescentResult
 from .icao import AircraftSearchResult, AirlineSearchResult, AirportSearchResult
-from .mea import MeaResult
+from .mea import MeaResult, MeaSegment
+from .mea_fixes import FixNote, Reception
 from .metar import MetarInfo
+from .nasr import Crossing
 from .navaids import NavaidSearchResult
 from .positions import PositionSearchResult
 from .procedures import ProcedureMatch
@@ -626,29 +628,111 @@ def _echo_mea_verdict(result: MeaResult) -> None:
     click.echo()
 
 
+_BOUND = {
+    "N": "northbound",
+    "NE": "northeastbound",
+    "E": "eastbound",
+    "SE": "southeastbound",
+    "S": "southbound",
+    "SW": "southwestbound",
+    "W": "westbound",
+    "NW": "northwestbound",
+}
+_UNNAMED_FIX = "a fix the FAA doesn't name"
+
+
+def _bound(crossing: Crossing) -> str:
+    """Spell out a crossing's direction after a space, empty when it has none."""
+    if crossing.direction is None:
+        return ""
+    return f" {_BOUND.get(crossing.direction, crossing.direction)}"
+
+
+def _fix_note_text(note: FixNote) -> str:
+    """Describe an altitude at a fix."""
+    if isinstance(note, Reception):
+        return f"Identify {note.fix} at or above {note.altitude:,} (MRA)"
+    if note.fix is None:
+        return f"Minimum crossing altitude {note.altitude:,}{_bound(note)}, at {_UNNAMED_FIX} (MCA)"
+    return f"Cross {note.fix}{_bound(note)} at or above {note.altitude:,} (MCA)"
+
+
+def _echo_crossings_above(result: MeaResult) -> None:
+    """Warn about each crossing altitude above the altitude asked about."""
+    for crossing in result.crossings_above:
+        click.echo(
+            click.style(
+                f"WARNING: {result.altitude:,} ft is below the {crossing.altitude:,} ft needed to cross "
+                f"{crossing.fix or _UNNAMED_FIX}{_bound(crossing)} (MCA)",
+                fg="yellow",
+            )
+        )
+
+
+def _segment_altitudes(seg: MeaSegment) -> str:
+    """Write the altitudes that apply along a segment."""
+    items = [
+        (seg.mea, f"MEA {{:,}} ft{_gnss_mark(seg.is_gnss)}"),
+        (seg.gnss_beside, "{:,} (GNSS)"),
+        (seg.dme, "{:,} (DME/DME/IRU)"),
+        (seg.moca, "MOCA {:,}"),
+        (seg.maa, "MAA {:,}"),
+    ]
+    return "   ".join(text.format(altitude) for altitude, text in items if altitude)
+
+
+def _echo_mea_segment(label: str, seg: MeaSegment) -> None:
+    """Print one segment after its padded label, with its notes under the MEA."""
+    click.echo(f"{label}{_segment_altitudes(seg)}")
+    notes = [_fix_note_text(note) for note in (*seg.crossings, *seg.receptions)]
+    if seg.signal_gap:
+        notes.append("Gap in navigation signal coverage at the MEA")
+    for note in notes:
+        click.echo(" " * len(label) + note)
+
+
+def _echo_all_met(result: MeaResult) -> None:
+    """Say that no segment has an MEA above the altitude asked about."""
+    if result.missing:
+        click.echo("All segments with an MEA meet the specified altitude.")
+    else:
+        click.echo("All segments meet the specified altitude requirement.")
+
+
 def _echo_mea_segments(result: MeaResult) -> None:
     """Print the segments listed, or say that all of them are met."""
-    if result.segments:
+    if not result.segments:
         if result.altitude is not None:
-            click.echo(f"Segments exceeding {result.altitude:,} ft:")
-        else:
-            click.echo("Segments with MEA restrictions:")
+            _echo_all_met(result)
+        return
+
+    if result.altitude is not None:
+        click.echo(f"Segments exceeding {result.altitude:,} ft:")
         click.echo("-" * 60)
 
-        # Sort segments by MEA (highest first)
-        sorted_segments = sorted(result.segments, key=lambda s: s.mea, reverse=True)
+    # Highest MEA first
+    segments = sorted(result.segments, key=lambda s: s.mea, reverse=True)
+    labels = [f"  {seg.airway} {seg.segment_start} -> {seg.segment_end}" for seg in segments]
+    width = max(len(label) for label in labels) + 4
+    for label, seg in zip(labels, segments):
+        _echo_mea_segment(label.ljust(width), seg)
 
-        for seg in sorted_segments:
-            moca_str = f" (MOCA: {seg.moca:,})" if seg.moca else ""
-            click.echo(
-                f"  {seg.airway} {seg.segment_start} -> {seg.segment_end}: "
-                f"MEA {seg.mea:,} ft{_gnss_mark(seg.is_gnss)}{moca_str}"
-            )
-    elif result.altitude is not None:
-        if result.missing:
-            click.echo("All segments with an MEA meet the specified altitude.")
-        else:
-            click.echo("All segments meet the specified altitude requirement.")
+
+def _echo_mea_notes(result: MeaResult) -> None:
+    """Print how the route was read, the altitudes no segment shows and the gaps."""
+    for fix, airway in result.off_airway:
+        click.echo(f"{fix} is not on {airway}, so all of {airway} is counted.")
+    for airway, other in result.unclear_junctions:
+        click.echo(
+            f"Where {airway} meets {other} is unclear, so all of {airway} is counted."
+        )
+    for name, key, others in result.read_as:
+        verb = "exists" if len(others) == 1 else "exist"
+        click.echo(f"{name} is read as {key}; {' and '.join(others)} also {verb}.")
+    for airway, note in result.loose_notes:
+        click.echo(f"{airway}: {_fix_note_text(note)}")
+    if result.missing:
+        click.echo(f"No MEA data for: {', '.join(result.missing)}")
 
 
 def display_mea(result: MeaResult) -> None:
@@ -660,21 +744,15 @@ def display_mea(result: MeaResult) -> None:
             click.echo("No MEA found for this route.")
         else:
             click.echo("No airways found in route (or no MEA data available).")
+        _echo_crossings_above(result)
     else:
         _echo_mea_verdict(result)
+        _echo_crossings_above(result)
+        if result.crossings_above:
+            click.echo()
         _echo_mea_segments(result)
 
-    for fix, airway in result.off_airway:
-        click.echo(f"{fix} is not on {airway}, so all of {airway} is counted.")
-    for airway, other in result.unclear_junctions:
-        click.echo(
-            f"Where {airway} meets {other} is unclear, so all of {airway} is counted."
-        )
-    for name, key, others in result.read_as:
-        verb = "exists" if len(others) == 1 else "exist"
-        click.echo(f"{name} is read as {key}; {' and '.join(others)} also {verb}.")
-    if result.missing:
-        click.echo(f"No MEA data for: {', '.join(result.missing)}")
+    _echo_mea_notes(result)
 
 
 def _format_restriction(leg: ProcedureLeg) -> tuple[str, str]:

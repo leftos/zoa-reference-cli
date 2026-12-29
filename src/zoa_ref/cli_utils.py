@@ -501,9 +501,12 @@ See 'approaches --help' for full documentation.
     "mea": """
 mea - Check MEA (Minimum Enroute Altitude) for a route
 
-Analyzes a route string to find all airways used and looks up
-MEA/MOCA restrictions for each segment. Optionally checks if
-a specified altitude meets the MEA requirements.
+Finds the airways in a route and lists the MEA of each segment, with
+every other altitude the FAA gives: the MOCA, crossing (MCA), reception
+(MRA) and maximum authorized (MAA) altitudes, and the GNSS and
+DME/DME/IRU MEAs. With an altitude, it checks whether that altitude is
+high enough. Only the MEA decides SAFE; a crossing altitude above yours
+gets its own warning.
 
 Airways are automatically detected by pattern (V##, J##, T##, Q##).
 Entry and exit points are determined from adjacent fixes.

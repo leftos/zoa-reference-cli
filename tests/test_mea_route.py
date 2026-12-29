@@ -33,10 +33,13 @@ def _data(gaps: tuple[tuple[str, int], ...] = ()) -> AirwayData:
     for airway, (names, value) in AIRWAYS.items():
         numbered = {10 * (i + 1): name for i, name in enumerate(names)}
         fixes[airway] = [
-            AirwayFix(name, seq, seq / 100, seq / 100) for seq, name in numbered.items()
+            AirwayFix(name, seq, seq / 100, seq / 100, None)
+            for seq, name in numbered.items()
         ]
         restrictions[airway] = {
-            seq: AirwayRestriction(airway, seq, value, None, None, None, None, False)
+            seq: AirwayRestriction(
+                airway, seq, value, *[None] * 4, False, None, None, None, False, ()
+            )
             for seq in numbered
             if (airway, seq) not in gaps
         }

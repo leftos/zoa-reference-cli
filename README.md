@@ -132,6 +132,18 @@ zoa proc OAK                       # 'proc' is an alias for 'sop'
 
 The tool extracts PDF text and matches section headings to open documents at the correct page. Multi-step lookups let you search for text within a specific section.
 
+### Airway Altitudes
+
+List the MEA of each airway segment in a route, with every other altitude the FAA gives:
+
+```bash
+zoa mea HAIRE V244 NIKOL         # Each segment's altitudes in the direction flown
+zoa mea HAIRE V244 NIKOL -a 160  # Check 16,000 ft against the MEAs
+zoa mea V244                     # The whole airway, both directions
+```
+
+Only the MEA decides whether an altitude is SAFE. A crossing altitude above yours gets its own warning.
+
 ### Airline Lookup
 
 Search for airlines by ICAO code, telephony, or name:

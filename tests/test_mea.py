@@ -19,14 +19,22 @@ V1_MEAS = {160: (2100, 5000), 170: (2100, 5000), 180: (5000, 2000)}
 
 def _fixes(points: dict[int, str]) -> list[AirwayFix]:
     """Place the points on a line running north-east in sequence order."""
-    return [AirwayFix(name, seq, seq / 100, seq / 100) for seq, name in points.items()]
+    return [
+        AirwayFix(name, seq, seq / 100, seq / 100, None) for seq, name in points.items()
+    ]
+
+
+# No GNSS MEA beside, DME MEA, MAA, signal gap or crossing
+NO_EXTRAS = (None, None, None, False, ())
 
 
 def _restrictions(
     airway: str, meas: dict[int, int | None]
 ) -> dict[int, AirwayRestriction]:
     return {
-        seq: AirwayRestriction(airway, seq, value, None, None, None, None, False)
+        seq: AirwayRestriction(
+            airway, seq, value, None, None, None, None, False, *NO_EXTRAS
+        )
         for seq, value in meas.items()
     }
 
@@ -73,7 +81,15 @@ def two_way(airway_data):
             if seq in reversed_records:
                 first, second = second, first
             records[seq] = AirwayRestriction(
-                "V1", seq, first[0], second[0], None, first[1], second[1], False
+                "V1",
+                seq,
+                first[0],
+                second[0],
+                None,
+                first[1],
+                second[1],
+                False,
+                *NO_EXTRAS,
             )
         data.restrictions["V1"] = records
 
@@ -216,7 +232,9 @@ def test_border_point_without_values_ends_the_segment(airway_data):
 
 
 def _gnss(airway: str, seq: int, altitude: int) -> AirwayRestriction:
-    return AirwayRestriction(airway, seq, altitude, None, None, None, None, True)
+    return AirwayRestriction(
+        airway, seq, altitude, None, None, None, None, True, *NO_EXTRAS
+    )
 
 
 def test_gnss_segments_are_marked(airway_data):
@@ -239,7 +257,7 @@ def test_gnss_segments_are_marked(airway_data):
 def test_two_way_gnss_mea_follows_the_direction_flown(airway_data, route, altitude):
     data = airway_data("V1", {30: "AAA", 40: "BBB"}, {})
     data.restrictions["V1"] = {
-        30: AirwayRestriction("V1", 30, 3000, 3500, None, "SW", "NE", True)
+        30: AirwayRestriction("V1", 30, 3000, 3500, None, "SW", "NE", True, *NO_EXTRAS)
     }
 
     assert mea.get_mea_for_route(route).max_mea == altitude

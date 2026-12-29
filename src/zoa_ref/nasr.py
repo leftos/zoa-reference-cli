@@ -59,6 +59,29 @@ class NavaidSearchResult:
     results: list[NavaidInfo]
 
 
+@dataclass(frozen=True)
+class DirectedAltitude:
+    """An altitude in feet, with the other direction's one where they differ.
+
+    It applies both ways when opposite is None; otherwise it applies to flight
+    towards direction, and opposite to flight towards opposite_direction.
+    """
+
+    altitude: int
+    direction: str | None  # Compass word such as "NE", None when blank
+    opposite: int | None
+    opposite_direction: str | None
+
+
+@dataclass(frozen=True)
+class Crossing:
+    """A minimum crossing altitude (MCA) at a fix."""
+
+    altitude: int  # In feet
+    direction: str | None  # Compass word such as "NE", None when blank
+    fix: str | None  # None where the FAA names no fix
+
+
 @dataclass
 class AirwayFix:
     """A fix along an airway with sequence number."""
@@ -67,11 +90,12 @@ class AirwayFix:
     sequence: int  # Order along the airway
     latitude: float
     longitude: float
+    mra: int | None  # Minimum reception altitude in feet
 
 
 @dataclass
 class AirwayRestriction:
-    """MEA/MOCA altitude restrictions for an airway segment."""
+    """Altitude restrictions for an airway segment."""
 
     airway: str  # e.g., "V23", "J80"
     sequence: int  # Links to AirwayFix sequence (segment starts at this point)
@@ -83,6 +107,12 @@ class AirwayRestriction:
     mea_direction: str | None  # Compass word such as "NE", None when blank
     mea_opposite_direction: str | None
     is_gnss: bool  # The MEA values are the GNSS ones, not the conventional ones
+    gnss_beside: DirectedAltitude | None  # GNSS MEA where mea is conventional
+    dme: DirectedAltitude | None  # DME/DME/IRU MEA
+    maa: int | None  # Maximum authorized altitude in feet, usual values included
+    signal_gap: bool  # The MEA has a gap in navigation signal coverage
+    # Printed on this record, though the fix can lie further along the airway
+    crossings: tuple[Crossing, ...]
 
 
 # --- NASR Cycle and Download Management ---
@@ -655,13 +685,9 @@ def _parse_awy_direction(field: str) -> str | None:
     return field.replace("BND", "").strip() or None
 
 
-def _parse_awy2_sequence(line: str) -> tuple[str, int] | None:
-    """Extract the airway key and sequence number of any AWY2 record.
-
-    Unlike _parse_awy2_record this also accepts points without coordinates,
-    which are the U.S. border crossings.
-    """
-    if not line.startswith("AWY2"):
+def _parse_awy_point(line: str, record_type: str) -> tuple[str, int] | None:
+    """Extract the airway key and sequence number of a record of the given type."""
+    if not line.startswith(record_type):
         return None
     airway = _parse_awy_airway_key(line)
     seq_str = line[10:15].strip()
@@ -670,15 +696,63 @@ def _parse_awy2_sequence(line: str) -> tuple[str, int] | None:
     return airway, int(seq_str)
 
 
-# Column ranges of the MEA, its direction, the opposite MEA and that one's direction
+def _parse_awy2_sequence(line: str) -> tuple[str, int] | None:
+    """Extract the airway key and sequence number of any AWY2 record.
+
+    Unlike _parse_awy2_record this also accepts points without coordinates,
+    which are the U.S. border crossings.
+    """
+    return _parse_awy_point(line, "AWY2")
+
+
+# Column ranges of an MEA, its direction, the opposite MEA and that one's direction
 _CONVENTIONAL_MEA_COLUMNS = (slice(74, 79), slice(79, 85), slice(85, 90), slice(90, 96))
 _GNSS_MEA_COLUMNS = (slice(217, 222), slice(222, 228), slice(228, 233), slice(233, 239))
+_DME_MEA_COLUMNS = (slice(279, 284), slice(284, 290), slice(290, 295), slice(295, 301))
+# Column ranges of each crossing altitude and its direction
+_CROSSING_COLUMNS = (
+    (slice(110, 115), slice(115, 122)),
+    (slice(122, 127), slice(127, 134)),
+)
 
 
 def _parse_awy_altitude(field: str) -> int | None:
     """Read an altitude field in feet, None when blank."""
     text = field.strip()
     return int(text) if text.isdigit() else None
+
+
+def _parse_directed_altitude(
+    line: str, columns: tuple[slice, ...]
+) -> DirectedAltitude | None:
+    """Read an altitude with its opposite and directions, None when blank."""
+    value, direction, opposite, opposite_direction = (line[c] for c in columns)
+    altitude = _parse_awy_altitude(value)
+    if altitude is None:
+        return None
+    return DirectedAltitude(
+        altitude=altitude,
+        direction=_parse_awy_direction(direction),
+        opposite=_parse_awy_altitude(opposite),
+        opposite_direction=_parse_awy_direction(opposite_direction),
+    )
+
+
+def _parse_crossings(line: str) -> tuple[Crossing, ...]:
+    """Read the crossing altitudes of an AWY1 record, all at the one fix it names."""
+    fix = re.search(r"\*([^*]+)\*", line[239:279])
+    crossings = []
+    for value, direction in _CROSSING_COLUMNS:
+        altitude = _parse_awy_altitude(line[value])
+        if altitude is not None:
+            crossings.append(
+                Crossing(
+                    altitude=altitude,
+                    direction=_parse_awy_direction(line[direction]),
+                    fix=fix.group(1).strip() if fix else None,
+                )
+            )
+    return tuple(crossings)
 
 
 def _awy1_mea_columns(line: str) -> tuple[tuple[slice, ...], bool]:
@@ -695,7 +769,7 @@ def _awy1_mea_columns(line: str) -> tuple[tuple[slice, ...], bool]:
 
 
 def _parse_awy1_record(line: str) -> tuple[str, AirwayRestriction] | None:
-    """Parse an AWY.txt AWY1 record line for MEA/MOCA data.
+    """Parse the altitudes of an AWY.txt AWY1 record.
 
     AWY.txt format is fixed-width. AWY1 records contain altitude restrictions:
     - Positions 0-4: Record type "AWY1"
@@ -705,9 +779,14 @@ def _parse_awy1_record(line: str) -> tuple[str, AirwayRestriction] | None:
     - Positions 79-85: MEA direction (e.g., "NE BND", may be blank)
     - Positions 85-90: MEA opposite direction (may be blank)
     - Positions 90-96: Direction of the opposite MEA (may be blank)
+    - Positions 96-101: MAA
     - Positions 101-106: MOCA (5 digits or blank)
+    - Positions 110-122 and 122-134: two MCAs, each followed by its direction
+    - Position 134: "Y" for a gap in navigation signal coverage
     - Positions 217-239: the GNSS MEA, its direction, the opposite GNSS MEA and
       that one's direction, laid out like positions 74-96
+    - Positions 239-279: the fix of the MCAs, e.g. "V244 *LIN*D"
+    - Positions 279-301: the DME/DME/IRU MEA, laid out like positions 74-96
 
     Args:
         line: Raw AWY.txt record line
@@ -715,53 +794,43 @@ def _parse_awy1_record(line: str) -> tuple[str, AirwayRestriction] | None:
     Returns:
         Tuple of (airway_designator, AirwayRestriction) if valid, None otherwise
     """
-    if len(line) < 110:
+    point = _parse_awy_point(line, "AWY1")
+    if len(line) < 110 or point is None:
+        return None
+    airway, sequence = point
+
+    columns, is_gnss = _awy1_mea_columns(line)
+    mea_field, direction, opposite_field, opposite_direction = (
+        line[column] for column in columns
+    )
+    mea = _parse_awy_altitude(mea_field)
+    mea_opposite = _parse_awy_altitude(opposite_field)
+    moca = _parse_awy_altitude(line[101:106])
+    crossings = _parse_crossings(line)
+
+    # Skip if no altitude data at all
+    if (mea, mea_opposite, moca) == (None, None, None) and not crossings:
         return None
 
-    # Only process AWY1 records
-    record_type = line[0:4].strip()
-    if record_type != "AWY1":
-        return None
-
-    try:
-        airway = _parse_awy_airway_key(line)
-        if not airway:
-            return None
-
-        # Extract sequence number (positions 10-15)
-        seq_str = line[10:15].strip()
-        if not seq_str:
-            return None
-        sequence = int(seq_str)
-
-        columns, is_gnss = _awy1_mea_columns(line)
-        mea_field, direction, opposite_field, opposite_direction = (
-            line[column] for column in columns
-        )
-        mea = _parse_awy_altitude(mea_field)
-        mea_opposite = _parse_awy_altitude(opposite_field)
-        moca = _parse_awy_altitude(line[101:106])
-
-        # Skip if no altitude data at all
-        if mea is None and mea_opposite is None and moca is None:
-            return None
-
-        return (
-            airway,
-            AirwayRestriction(
-                airway=airway,
-                sequence=sequence,
-                mea=mea,
-                mea_opposite=mea_opposite,
-                moca=moca,
-                mea_direction=_parse_awy_direction(direction),
-                mea_opposite_direction=_parse_awy_direction(opposite_direction),
-                is_gnss=is_gnss,
-            ),
-        )
-
-    except (IndexError, ValueError):
-        return None
+    gnss = _parse_directed_altitude(line, _GNSS_MEA_COLUMNS)
+    return (
+        airway,
+        AirwayRestriction(
+            airway=airway,
+            sequence=sequence,
+            mea=mea,
+            mea_opposite=mea_opposite,
+            moca=moca,
+            mea_direction=_parse_awy_direction(direction),
+            mea_opposite_direction=_parse_awy_direction(opposite_direction),
+            is_gnss=is_gnss,
+            gnss_beside=None if is_gnss else gnss,
+            dme=_parse_directed_altitude(line, _DME_MEA_COLUMNS),
+            maa=_parse_awy_altitude(line[96:101]),
+            signal_gap=line[134:135] == "Y",
+            crossings=crossings,
+        ),
+    )
 
 
 def _parse_awy2_record(line: str) -> tuple[str, AirwayFix] | None:
@@ -841,6 +910,7 @@ def _parse_awy2_record(line: str) -> tuple[str, AirwayFix] | None:
                 sequence=sequence,
                 latitude=latitude,
                 longitude=longitude,
+                mra=_parse_awy_altitude(line[111:116]),
             ),
         )
 
@@ -848,11 +918,89 @@ def _parse_awy2_record(line: str) -> tuple[str, AirwayFix] | None:
         return None
 
 
+_MCA_REMARK = re.compile(
+    r"(?P<altitude>\d+)(?:\s*-)?\s*MCA\s+(?P<facility>[^,]+?)\s*,[^,]*,"
+    r"\s*(?P<direction>[NS]?[EW]|[NS])\s+BND"
+)
+
+
+@dataclass(frozen=True)
+class _Remark:
+    """The text of an AWY4 or AWY5 record."""
+
+    airway: str
+    sequence: int
+    text: str
+
+
+def _parse_awy_remark(line: str) -> _Remark | None:
+    """Read a remark that gives an altitude or a signal gap, None for any other."""
+    if not line.startswith(("AWY4", "AWY5")):
+        return None
+    point = _parse_awy_point(line, line[:4])
+    text = line[15:217].strip()
+    if point is None or not re.search(r"\bMCA\b|MEA GAP AT COP", text):
+        return None
+    return _Remark(*point, text)
+
+
+def _apply_remark(
+    remark: _Remark, restriction: AirwayRestriction, facilities: dict[str, str]
+) -> None:
+    """Add what a remark says to the restriction of its sequence number.
+
+    Args:
+        remark: The remark
+        restriction: The restriction with the remark's airway and sequence number
+        facilities: The fix identifier of each facility name on the airway
+    """
+    if "MEA GAP AT COP" in remark.text:
+        restriction.signal_gap = True
+        return
+    match = _MCA_REMARK.fullmatch(remark.text)
+    if match is None:
+        logger.warning(
+            "Could not read the MCA remark on %s at sequence %d: %s",
+            remark.airway,
+            remark.sequence,
+            remark.text,
+        )
+        return
+    restriction.crossings += (
+        Crossing(
+            altitude=int(match["altitude"]),
+            direction=match["direction"],
+            fix=facilities.get(match["facility"]),
+        ),
+    )
+
+
+def _apply_remarks(
+    remarks: list[_Remark],
+    restrictions: dict[str, dict[int, AirwayRestriction]],
+    facilities: dict[str, dict[str, str]],
+) -> None:
+    """Add the remarks to their restrictions, logging each that has none."""
+    for remark in remarks:
+        restriction = restrictions.get(remark.airway, {}).get(remark.sequence)
+        if restriction is None:
+            logger.warning(
+                "Dropped a remark on %s at sequence %d, which has no altitudes: %s",
+                remark.airway,
+                remark.sequence,
+                remark.text,
+            )
+            continue
+        _apply_remark(remark, restriction, facilities.get(remark.airway, {}))
+
+
 def _parse_awy_lines(lines: Iterable[str]) -> AirwayData:
     """Collect the airway records of AWY.txt lines."""
     airways: dict[str, list[AirwayFix]] = {}
     restrictions: dict[str, dict[int, AirwayRestriction]] = {}
     sequences: dict[str, set[int]] = {}
+    facilities: dict[str, dict[str, str]] = {}  # Fix identifiers by facility name
+    remarks: list[_Remark] = []
 
     for line in lines:
         if restriction_record := _parse_awy1_record(line):
@@ -861,12 +1009,18 @@ def _parse_awy_lines(lines: Iterable[str]) -> AirwayData:
         if fix_record := _parse_awy2_record(line):
             airway, fix = fix_record
             airways.setdefault(airway, []).append(fix)
+            names = facilities.setdefault(airway, {})
+            names.setdefault(line[15:45].strip(), fix.identifier)
+        if remark := _parse_awy_remark(line):
+            remarks.append(remark)
         if point_record := _parse_awy2_sequence(line):
             airway, sequence = point_record
             sequences.setdefault(airway, set()).add(sequence)
 
     for fixes in airways.values():
         fixes.sort(key=lambda f: f.sequence)
+    # A remark can come before the record it adds to
+    _apply_remarks(remarks, restrictions, facilities)
 
     return AirwayData(
         airways=airways,

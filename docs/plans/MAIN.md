@@ -17,8 +17,6 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sample commands (inbox request 20261229-062007 from info-tool-web), and by a user's pull request. All were reproduced on `main` at 4bd7925.
 
 
-- [ ] **`zoa mea` shows every minimum and maximum altitude in the data (owner).** Asked for on 2026-12-28: MOCA and any other altitude the FAA gives for an airway, such as MCA, MRA, MAA and the GNSS and DME/DME/IRU MEAs. Design, layout and column positions in [mea-altitudes.md](./mea-altitudes.md); the owner chose to print everything, always. The MEA itself, GNSS MEAs and the MOCA already print.
-
 - [ ] **Say when a part of an airway is discontinued in `zoa mea`.** Column 106 of an `AWY1` record is `X` where the airway is discontinued after that point. `_parse_awy1_record` in `src/zoa_ref/nasr.py` ignores it, and 37 such records still carry an MEA (J70 at sequence 170, J501 at 110), so those legs print as if they could be flown. Found while planning the altitude listing.
 
 - [ ] **A dropped FAA download ends the command in a traceback.** `_download_nasr_file` in `src/zoa_ref/nasr.py` doesn't catch a connection that breaks while the body is read (`http.client.IncompleteRead`, `ConnectionResetError`), as `ensure_cifp_data` does. Found by review of the release workflow.
