@@ -1697,12 +1697,40 @@ def do_uses_lookup(
     display_fix_uses(result)
 
 
+def _split_procedure_name(airport: str, typed: str) -> tuple[str, str | None]:
+    """Split a typed name into the procedure name and the transition, if any.
+
+    A dotted name is always split. A name with spaces is split only when it is
+    neither an approach name nor the name of a procedure as a whole. The part
+    with a digit is the procedure, since procedure names have a number suffix
+    (BDEGA4) and transitions don't (LEGGS).
+    """
+    from .cifp import find_matching_procedures, is_approach_name
+
+    if "." in typed:
+        first, second = typed.split(".", 1)
+        return (second, first) if re.search(r"\d", second) else (first, second)
+    if (
+        " " not in typed
+        or is_approach_name(typed)
+        or find_matching_procedures(airport, typed)
+    ):
+        return typed, None
+
+    first, second = typed.split(" ", 1)
+    first_numbered = re.search(r"\d", first) is not None
+    if first_numbered == (re.search(r"\d", second) is not None):
+        return typed, None
+    return (first, second) if first_numbered else (second, first)
+
+
 def do_cifp_lookup(airport: str, procedure_name: str) -> None:
     """Look up procedure details from CIFP data.
 
     Displays waypoints with altitude and speed restrictions for a given
     SID, STAR, or approach procedure. Uses fuzzy matching if exact match
-    not found.
+    not found. An approach name that means no approach is reported as not found,
+    without guesses.
 
     Supports dot notation for transition selection:
       - leggs.bdega4 -> Show only LEGGS transition of BDEGA4
@@ -1715,6 +1743,7 @@ def do_cifp_lookup(airport: str, procedure_name: str) -> None:
     from .cifp import (
         find_matching_procedures,
         get_procedure_detail,
+        is_approach_name,
         list_all_procedures,
     )
     from .display import display_procedure_detail
@@ -1722,36 +1751,7 @@ def do_cifp_lookup(airport: str, procedure_name: str) -> None:
 
     record_airport(airport)
 
-    # Parse dot notation for transition selection
-    # Procedure names have a number suffix (BDEGA4, CNDEL5), transitions don't (LEGGS, SUSEY)
-    # STARs: LEGGS.BDEGA4 (transition.procedure)
-    # SIDs: CNDEL5.SUSEY (procedure.transition)
-    transition: str | None = None
-
-    import re
-
-    if "." in procedure_name:
-        parts = procedure_name.split(".", 1)
-        # The part with a digit is the procedure name
-        if re.search(r"\d", parts[1]):
-            # Second part has digit -> STAR format: transition.procedure
-            transition = parts[0]
-            procedure_name = parts[1]
-        else:
-            # First part has digit -> SID format: procedure.transition
-            procedure_name = parts[0]
-            transition = parts[1]
-    elif " " in procedure_name:
-        parts = procedure_name.split(" ", 1)
-        # Same logic: the part with a digit is the procedure name
-        if re.search(r"\d", parts[0]) and not re.search(r"\d", parts[1]):
-            # First part has digit, second doesn't -> SID: procedure transition
-            procedure_name = parts[0]
-            transition = parts[1]
-        elif re.search(r"\d", parts[1]) and not re.search(r"\d", parts[0]):
-            # Second part has digit, first doesn't -> STAR: transition procedure
-            transition = parts[0]
-            procedure_name = parts[1]
+    procedure_name, transition = _split_procedure_name(airport, procedure_name)
 
     click.echo(f"Looking up procedure: {airport} {procedure_name}...")
 
@@ -1772,8 +1772,9 @@ def do_cifp_lookup(airport: str, procedure_name: str) -> None:
     lookup_name = matching[0] if len(matching) == 1 else procedure_name
     result = get_procedure_detail(airport, lookup_name, transition)
 
-    # If not found, try fuzzy matching
-    if result is None:
+    # If not found, try fuzzy matching. Not for an approach name, where a close
+    # spelling is a different approach or runway
+    if result is None and not is_approach_name(procedure_name):
         all_procedures = list_all_procedures(airport)
         if all_procedures:
             best_match, matches = fuzzy_match(procedure_name, all_procedures)

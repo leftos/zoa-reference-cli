@@ -13,7 +13,7 @@ The rule that shapes it: command logic lives once in `commands.py`, and both the
 | Fix a CIFP (ARINC 424) parsing bug | `src/zoa_ref/cifp.py` → `tests/conftest.py` (`make_cifp_line`) → the matching `tests/test_cifp_*.py` | [`plans/archive/cifp-parser-drift-from-yaat.md`](plans/archive/cifp-parser-drift-from-yaat.md) |
 | Change the `cifp` or `uses` output | `src/zoa_ref/commands.py` (`do_cifp_lookup`, `do_uses_lookup`) → `src/zoa_ref/display.py` → `src/zoa_ref/cifp.py` | none |
 | Change navaid or airway data | `src/zoa_ref/nasr.py` → `src/zoa_ref/navaids.py` → `src/zoa_ref/airways.py` → `tests/test_nasr_awy.py`, `tests/test_airways.py` | none |
-| Change the `mea` lookup | `src/zoa_ref/mea.py` → `src/zoa_ref/nasr.py` (`load_airway_restrictions`, `load_airways`) → `tests/test_mea.py` | none |
+| Change the `mea` lookup | `src/zoa_ref/mea.py` → `src/zoa_ref/nasr.py` (`load_airway_data`) → `tests/test_mea.py` | none |
 | Change fix coordinates, `distance` or `bearing` | `src/zoa_ref/waypoints.py` → `src/zoa_ref/distance.py` → `tests/test_bearing.py`, `tests/test_bearing_cli.py` | none |
 | Change `approaches` / `apps` | `src/zoa_ref/approaches.py` → `src/zoa_ref/commands.py` (`do_approaches_lookup`) → `src/zoa_ref/cifp.py` (`get_star_data`, `get_all_stars`) → `tests/test_approaches_star_resolution.py` | [`../.claude/rules/charts.md`](../.claude/rules/charts.md) |
 | Change SOP / procedure lookup | `src/zoa_ref/procedures.py` (`ProcedureQuery.parse`) → `src/zoa_ref/cache.py` (PDF and heading caches) → `src/zoa_ref/commands.py` → `tests/test_procedure_query.py` | none |
@@ -58,6 +58,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 `pytest` with `testpaths = ["tests"]` and `test_*.py` files (`pyproject.toml`). New tests go in `tests/` as `test_<area>.py`.
 
 - `tests/test_cifp_*.py`: the CIFP parser in `src/zoa_ref/cifp.py` (altitude, continuation records, fix role, fly-over, geometry, missed approach, navaids, RF arcs, route type, terminators, waypoints), built from `make_cifp_line` in `tests/conftest.py`.
+- `tests/test_cifp_command.py`: the `cifp` command end to end, typed with spaces, dots and transitions.
 - `tests/test_cifp_procedure_names.py`, `tests/test_cifp_approach_types.py`: how a typed or charted name resolves to CIFP ids (`_procedure_id_prefixes`, `_parse_approach_name`), and the `cifp` command end to end.
 - `tests/test_conftest_fixture.py`: the `make_cifp_line` fixture itself.
 - `tests/test_nasr_awy.py`: NASR AWY parsing in `nasr.py`.

@@ -1058,14 +1058,22 @@ def _parse_approach_name(name: str) -> tuple[tuple[str, ...], str, str] | None:
 
     Returns:
         The id letters, the runway and the variant ("" when none), or None
-        when the name is not an approach. A variant after the runway wins
-        over one before it.
+        when the name is not an approach. The runway number has two digits, as
+        in CIFP ids ("7L" is "07L"). A variant after the runway wins over one
+        before it.
     """
     match = _APPROACH_NAME_PATTERN.match(name)
     if not match:
         return None
     type_name, leading, runway, trailing = match.groups()
-    return _APPROACH_NAME_LETTERS[type_name], runway, trailing or leading or ""
+    number = runway.rstrip("LRC")
+    padded = number.zfill(2) + runway[len(number) :]
+    return _APPROACH_NAME_LETTERS[type_name], padded, trailing or leading or ""
+
+
+def is_approach_name(name: str) -> bool:
+    """Say whether a typed name is an approach name, such as "ILS 28R"."""
+    return _parse_approach_name(name.upper().strip()) is not None
 
 
 def _listed_procedure_id(
