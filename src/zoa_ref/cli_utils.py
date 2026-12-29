@@ -479,6 +479,9 @@ shared waypoints. Supports two modes:
 When a STAR endpoint or fix matches an IAF/IF on an approach, aircraft
 can fly directly to the approach without vectors.
 
+STAR mode also gives the altitude the STAR has at the connecting fix, or
+says to assign a crossing altitude when it has none.
+
 Optionally filter results by runway number(s). Partial matches work:
 "17" matches 17, 17L, and 17R.
 

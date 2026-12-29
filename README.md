@@ -236,6 +236,8 @@ zoa apps OAK MYSHN         # 'apps' is an alias for 'approaches'
 
 When a STAR endpoint or fix matches an IAF/IF on an approach, aircraft can fly directly to the approach without vectors.
 
+For a STAR, each connecting fix is listed with the altitude the STAR has there, such as `STAR altitude at or above 4000`. When the STAR has none, it says to assign a crossing altitude, even if the approach chart has one.
+
 ### Descent Calculator
 
 Calculate descent parameters for a 3-degree glideslope:

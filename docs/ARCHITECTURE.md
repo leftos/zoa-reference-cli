@@ -15,7 +15,7 @@ The rule that shapes it: command logic lives once in `commands.py`, and both the
 | Change navaid or airway data | `src/zoa_ref/nasr.py` → `src/zoa_ref/navaids.py` → `src/zoa_ref/airways.py` → `tests/test_nasr_awy.py`, `tests/test_airways.py`, `tests/test_completion_after_failure.py` | none |
 | Change the `mea` lookup | `src/zoa_ref/mea_route.py` (how a typed route is read) → `src/zoa_ref/mea.py` (which altitudes apply along a segment) → `src/zoa_ref/mea_fixes.py` (crossing and reception altitudes at a fix) → `src/zoa_ref/nasr.py` (`load_airway_data`) → `src/zoa_ref/display.py` (`display_mea`) → `tests/test_mea.py`, `tests/test_mea_route.py`, `tests/test_mea_fixes.py`, `tests/test_mea_display.py` | [`mea-altitudes.md`](mea-altitudes.md) |
 | Change fix coordinates, `distance` or `bearing` | `src/zoa_ref/waypoints.py` → `src/zoa_ref/distance.py` → `tests/test_bearing.py`, `tests/test_bearing_cli.py` | none |
-| Change `approaches` / `apps` | `src/zoa_ref/approaches.py` → `src/zoa_ref/commands.py` (`do_approaches_lookup`) → `src/zoa_ref/cifp.py` (`get_star_data`, `get_all_stars`) → `tests/test_approaches_star_resolution.py` | [`../.claude/rules/charts.md`](../.claude/rules/charts.md) |
+| Change `approaches` / `apps` | `src/zoa_ref/approaches.py` → `src/zoa_ref/commands.py` (`do_approaches_lookup`) → `src/zoa_ref/cifp.py` (`get_star_data`, `get_procedure_detail`, `get_all_stars`) → `tests/test_approaches_star_resolution.py`, `tests/test_approaches_star_altitude.py` | [`../.claude/rules/charts.md`](../.claude/rules/charts.md) |
 | Change SOP / procedure lookup | `src/zoa_ref/procedures.py` (`ProcedureQuery.parse`) → `src/zoa_ref/cache.py` (PDF and heading caches) → `src/zoa_ref/commands.py` → `tests/test_procedure_query.py` | none |
 | Change METAR, ATIS or ICAO lookups | `src/zoa_ref/metar.py`, `src/zoa_ref/atis.py`, `src/zoa_ref/icao.py` → `src/zoa_ref/display.py` → `tests/test_metar_display.py`, `tests/test_dropped_downloads.py` | none |
 | Change AIRAC-cycle caching | `src/zoa_ref/cache.py` → `src/zoa_ref/config.py` → `tests/test_airac.py`, `tests/test_dropped_downloads.py` | none |
@@ -85,6 +85,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - `tests/test_bearing.py`, `tests/test_bearing_cli.py`: bearing and distance calculation and the `bearing` / `distance` commands through `CliRunner` on `zoa_ref.cli.main`.
 - `tests/test_point_lookup.py`: the order `get_point_coordinates` (`waypoints.py`) tries navaids, airports, fixes and navaid names in.
 - `tests/test_approaches_star_resolution.py`: STAR resolution from CIFP for `approaches` / `apps` (`resolve_star`), on synthetic CIFP files.
+- `tests/test_approaches_star_altitude.py`: the STAR's altitude at the connecting fix in `apps`, per runway, and when it says to assign one.
 - `tests/test_charts_chart_code.py`: chart-code normalisation in `charts.py`.
 - `tests/test_metar_display.py`: METAR output formatting.
 - `tests/test_shared_page.py`: that every lookup in `commands.py` closes the page it opened on the shared browser session, also when the fetch fails.

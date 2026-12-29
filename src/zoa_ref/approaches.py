@@ -13,6 +13,12 @@ import re
 from dataclasses import dataclass
 
 from zoa_ref.charts import fetch_charts_from_api
+from zoa_ref.cifp import (
+    AltitudeRestriction,
+    ProcedureLeg,
+    get_procedure_detail,
+    get_star_data,
+)
 
 MIN_STAR_PREFIX = 4
 
@@ -25,6 +31,7 @@ class ApproachConnection:
     approach_name: str
     connecting_fix: str
     fix_type: str  # "IAF" or "IF"
+    star_altitude: str  # e.g. "at or above 4000", "" when the STAR has none at the fix
     approach_runway: str | None = None
 
 
@@ -35,6 +42,8 @@ class StarAnalysis:
     name: str
     waypoints: list[str]
     landing_runways: list[str]
+    common_legs: list[ProcedureLeg]
+    runway_legs: dict[str, list[ProcedureLeg]]  # Keyed by transition (e.g. "RW12B")
 
 
 @dataclass
@@ -78,17 +87,72 @@ def analyze_star(airport: str, star_name: str) -> StarAnalysis | None:
     Returns:
         StarAnalysis with waypoints, or None if not found
     """
-    from zoa_ref.cifp import get_star_data
-
     star_data = get_star_data(airport, star_name)
-    if not star_data:
+    detail = get_procedure_detail(airport, star_name)
+    if not star_data or not detail:
         return None
 
     return StarAnalysis(
         name=star_data.identifier,
         waypoints=star_data.waypoints,
         landing_runways=[],  # Not available from CIFP
+        common_legs=detail.common_legs,
+        runway_legs=detail.runway_transitions,
     )
+
+
+def _serves_runway(transition: str, runway: str | None) -> bool:
+    """Tell whether a STAR's runway transition is for a runway.
+
+    A "B" stands for every parallel runway: "RW12B" serves 12L and 12R.
+    """
+    if runway is None:
+        return False
+    transition_runway = transition.removeprefix("RW")
+    if transition_runway.endswith("B"):
+        return transition_runway[:-1] == runway.rstrip("LRC")
+    return transition_runway == runway
+
+
+def _describe_altitude(altitude: AltitudeRestriction) -> str:
+    """Write a STAR altitude in words, e.g. "4000", "at or above 4000", "9000-7000"."""
+    prefix = {"+": "at or above ", "-": "at or below "}.get(altitude.description, "")
+    # The words replace the "A" or "B" that str() puts after a one-sided altitude.
+    return f"{prefix}{str(altitude).rstrip('AB')}"
+
+
+def _star_altitude_at(star: StarAnalysis, fix: str, runway: str | None) -> str:
+    """Describe the altitude a STAR has at a fix for an approach's runway.
+
+    Args:
+        star: The STAR's analysis
+        fix: The connecting fix
+        runway: The approach's runway (e.g., "12L")
+
+    Returns:
+        The altitude in words, or "" when the STAR has none there. Runway transitions
+        that serve another runway count only when none with the fix serves this one,
+        and different altitudes among those are all given.
+    """
+    transitions = {
+        name: [leg for leg in legs if leg.fix_identifier == fix]
+        for name, legs in star.runway_legs.items()
+    }
+    serving = [
+        leg
+        for name, legs in transitions.items()
+        if _serves_runway(name, runway)
+        for leg in legs
+    ]
+    runway_legs = serving or [leg for legs in transitions.values() for leg in legs]
+    common_legs = [leg for leg in star.common_legs if leg.fix_identifier == fix]
+
+    altitudes = [
+        _describe_altitude(leg.altitude)
+        for leg in common_legs + runway_legs
+        if leg.altitude and leg.altitude.altitude1
+    ]
+    return " or ".join(dict.fromkeys(altitudes))
 
 
 def analyze_approach(airport: str, chart_name: str) -> ApproachAnalysis | None:
@@ -298,6 +362,9 @@ def find_connected_approaches(
                     approach_name=iap_analysis.name,
                     connecting_fix=fix,
                     fix_type="IAF",
+                    star_altitude=_star_altitude_at(
+                        star_analysis, fix, iap_analysis.runway
+                    ),
                     approach_runway=iap_analysis.runway,
                 )
             )
@@ -313,6 +380,9 @@ def find_connected_approaches(
                     approach_name=iap_analysis.name,
                     connecting_fix=fix,
                     fix_type="IF",
+                    star_altitude=_star_altitude_at(
+                        star_analysis, fix, iap_analysis.runway
+                    ),
                     approach_runway=iap_analysis.runway,
                 )
             )
@@ -332,6 +402,9 @@ def find_connected_approaches(
                         approach_name=iap_analysis.name,
                         connecting_fix=fix,
                         fix_type="Feeder",
+                        star_altitude=_star_altitude_at(
+                            star_analysis, fix, iap_analysis.runway
+                        ),
                         approach_runway=iap_analysis.runway,
                     )
                 )
@@ -366,16 +439,21 @@ def format_connections(
         lines.append("Connected approaches (no vectors required):")
         lines.append("")
 
-        # Group by connecting fix and type for cleaner output
-        by_fix: dict[tuple[str, str], list[ApproachConnection]] = {}
+        # Group by connecting fix, type and STAR altitude for cleaner output
+        by_fix: dict[tuple[str, str, str], list[ApproachConnection]] = {}
         for conn in connections:
-            key = (conn.connecting_fix, conn.fix_type)
+            key = (conn.connecting_fix, conn.fix_type, conn.star_altitude)
             if key not in by_fix:
                 by_fix[key] = []
             by_fix[key].append(conn)
 
-        for (fix, fix_type), conns in sorted(by_fix.items()):
-            lines.append(f"  Via {fix} ({fix_type}):")
+        for (fix, fix_type, altitude), conns in sorted(by_fix.items()):
+            crossing = (
+                f"STAR altitude {altitude}"
+                if altitude
+                else "no STAR altitude, assign a crossing altitude"
+            )
+            lines.append(f"  Via {fix} ({fix_type}), {crossing}:")
             for conn in conns:
                 lines.append(f"    - {conn.approach_name}")
 
