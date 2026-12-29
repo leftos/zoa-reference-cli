@@ -1,10 +1,25 @@
 # Main Plan — zoa-reference-cli
-<!-- plan-doc-hygiene: 2026-11-08 b5c3326 -->
+<!-- plan-doc-hygiene: 2026-12-28 4bd7925 -->
 
 Index of active and pending work. One checkbox per task; link to subplans for detail.
 Fresh agents: start here, work top-down (current focus → next up → backlog).
 
 ## Current focus
+
+### Lookup bugs from users and the web Terminal comparison
+
+Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sample commands (inbox request 20261229-062007 from info-tool-web), and by a user's pull request. All were reproduced on `main` at 4bd7925.
+
+- [ ] **`zoa route` shows no LOA rules or real-world routes (#3).** The site now wraps two headings in their own container, so `_find_tables_after_h1` in `src/zoa_ref/routes.py` finds no table. PR #3 (jimpdx) fixes it, merges cleanly, passes its checks, and was tried against the live site: `route SFO LAX` lists 14 LOA rules and 20 real-world routes.
+
+  Left for a follow-up on top of it: its four tests skip unless Playwright's default browser folder is filled, since they don't look in `~/.zoa-ref/browsers`; and a section whose table can't be read should say so instead of "No routes found." The page shows a heading only when it has a table, so a heading without one is always a failure.
+- [ ] **Airport codes can resolve to an unrelated navaid.** `zoa descent FMG RNO` measures to the TURNO NDB in Oregon, because `get_point_coordinates` in `src/zoa_ref/waypoints.py` takes the first `search_navaids` result and that search falls back to partial names. Accept only an exact identifier or name there.
+- [ ] **CIFP approach codes H and R are labelled the wrong way.** `H` is RNAV (RNP) and `R` is RNAV (GPS); `APPROACH_TYPE_CODES` and two `type_map` tables in `src/zoa_ref/cifp.py` have them swapped. "RNAV" should try both without ever mixing two approaches' legs, and the letter in `RNAV Y 28R` has to count.
+- [ ] **`zoa atis all` fails outside interactive mode.** Only `_handle_atis_interactive` reads the word; move it into `do_atis_lookup` in `src/zoa_ref/commands.py`.
+- [ ] **Procedures named after a two-word navaid aren't found by chart name.** `BIG SUR THREE` finds nothing where `BSR3` works. The one-word name pattern is written out four times in `src/zoa_ref/cifp.py` (`get_star_data`, `get_dp_data`, `find_matching_procedures`, `get_procedure_detail`).
+- [ ] **Write console-title and terminal-reset escapes only to a terminal.** `set_console_title` and `reset_terminal_state` in `src/zoa_ref/cli_utils.py`, called from `main` in `src/zoa_ref/cli.py`, write `\x1b]0;ZOA Ref CLI\x07\x1b[?1004l` to stdout with no tty check, so the first line of any piped `zoa` command carries them. Found while testing `zoa xfer`, whose tests stub both.
+
+### NCT route lookup
 
 - [ ] **NCT entry and exit route lookup (`zoa xfer`, `zoa flow`).** `branch: feat/nct-xfer` (#2). Design in [nct-route-lookup.md](./nct-route-lookup.md): a reviewed data file from the NCT SOP and NCT-ZOA LOA, a terse typed lookup for use on position, a persistent flow setting and a reciprocal checker for errata.
 
@@ -22,8 +37,7 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 
 ## Backlog
 
-- [ ] **Write console-title and terminal-reset escapes only to a terminal.** `set_console_title` and `reset_terminal_state`, called from `main` in `src/zoa_ref/cli.py`, write `\x1b]0;ZOA Ref CLI\x07\x1b[?1004l` to stdout with no tty check, so the first line of any piped `zoa` command carries them. Found while testing `zoa xfer`, whose tests stub both.
 - [ ] **Replace `nest_asyncio` before Python 3.16.** `enable_nested_event_loops` in `src/zoa_ref/input.py` is the only caller of `nest_asyncio.apply()`, which calls `asyncio.get_event_loop_policy` (`nest_asyncio.py:40`, `:71`), slated for removal in 3.16.
 
   Interactive mode needs it: with Playwright's sync API running, `session.prompt` fails with `asyncio.run() cannot be called from a running event loop` without the patch. One way out is running the prompt on its own thread. Found when moving the call out of module import.
-- [ ] **Clear the `ruff check` findings.** `uvx ruff check src tests` reports 129 findings, 41 of them auto-fixable. Examples are the `try`/`except`/`pass` blocks in `src/zoa_ref/procedures.py` (`_extract_pdf_bookmarks`, `_search_pdf_text_for_heading`, `find_text_in_section`), which hide PDF failures as "not found". Fix the auto-fixable set in its own commit, then the rest by rule. It touches nearly every file, so it runs after the items above land.
+- [ ] **Clear the `ruff check` findings.** `uvx ruff check src tests` reports 126 findings, 39 of them auto-fixable. Examples are the `try`/`except`/`pass` blocks in `src/zoa_ref/procedures.py` (`_extract_pdf_bookmarks`, `_search_pdf_text_for_heading`, `find_text_in_section`), which hide PDF failures as "not found". Fix the auto-fixable set in its own commit, then the rest by rule. It touches nearly every file, so it runs after the items above land.
