@@ -20,6 +20,10 @@ from .config import PLAYWRIGHT_BROWSERS_DIR
 
 _ENV_VAR = "PLAYWRIGHT_BROWSERS_PATH"
 
+# Playwright writes this empty file in a browser's folder once its install finished.
+# A folder without it may be a cut-off download with a truncated executable.
+_INSTALL_COMPLETE_MARKER = "INSTALLATION_COMPLETE"
+
 
 # Playwright's on-disk directory layout uses ``<name-with-underscores>-<rev>``
 # (e.g. the ``chromium-headless-shell`` browser lands in
@@ -66,11 +70,16 @@ def _required_chromium_dirs() -> list[str] | None:
     return required or None
 
 
-def _chromium_already_installed() -> bool:
-    """Return True if the expected Chromium revisions are present.
+def _is_complete(folder: Path) -> bool:
+    return (folder / _INSTALL_COMPLETE_MARKER).is_file()
 
+
+def _chromium_already_installed() -> bool:
+    """Return True if the expected Chromium revisions are completely installed.
+
+    A browser folder counts only when Playwright's completion marker is in it.
     If we can't determine the expected revisions (e.g. ``browsers.json`` is
-    missing), fall back to a loose "any ``chromium-*`` dir exists" check so
+    missing), fall back to a loose "any complete ``chromium-*`` dir" check so
     we don't spam a reinstall every launch.
     """
     if not PLAYWRIGHT_BROWSERS_DIR.exists():
@@ -79,11 +88,11 @@ def _chromium_already_installed() -> bool:
     required = _required_chromium_dirs()
     if required is None:
         return any(
-            entry.is_dir() and entry.name.startswith("chromium-")
+            entry.name.startswith("chromium-") and _is_complete(entry)
             for entry in PLAYWRIGHT_BROWSERS_DIR.iterdir()
         )
 
-    return all((PLAYWRIGHT_BROWSERS_DIR / d).is_dir() for d in required)
+    return all(_is_complete(PLAYWRIGHT_BROWSERS_DIR / d) for d in required)
 
 
 def _run_playwright_install() -> None:

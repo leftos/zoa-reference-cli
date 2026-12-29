@@ -19,8 +19,6 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
 
 - [ ] **`zoa mea` shows every minimum and maximum altitude in the data (owner).** Asked for on 2026-12-28: MOCA and any other altitude the FAA gives for an airway, such as MCA, MRA, MAA and the GNSS and DME/DME/IRU MEAs. Design, layout and column positions in [mea-altitudes.md](./mea-altitudes.md); the owner chose to print everything, always. The MEA itself, GNSS MEAs and the MOCA already print.
 
-- [ ] **A cut-off Chromium download breaks interactive mode for good.** `_chromium_already_installed` in `src/zoa_ref/playwright_bootstrap.py` checks only that the browser folder exists, so after an interrupted download the app crashes at every start and never downloads again. Look for Playwright's `INSTALLATION_COMPLETE` file instead. Found while measuring auto-update; a proposed test is in [auto-update-measurements.md](./auto-update-measurements.md).
-
 ### NCT route lookup
 
 - [ ] **NCT entry and exit route lookup (`zoa xfer`, `zoa flow`).** `branch: feat/nct-xfer` (#2). Design in [nct-route-lookup.md](./nct-route-lookup.md): a reviewed data file from the NCT SOP and NCT-ZOA LOA, a terse typed lookup for use on position, a persistent flow setting and a reciprocal checker for errata.
