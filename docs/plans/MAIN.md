@@ -16,9 +16,6 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 
 Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sample commands (inbox request 20261229-062007 from info-tool-web), and by a user's pull request. All were reproduced on `main` at 4bd7925.
 
-- [ ] **do first: `zoa mea` attaches every MEA to the wrong segment.** NASR files an MEA under the point where a segment starts; `get_mea_for_route` in `src/zoa_ref/mea.py` reads it as the end, so `ALTAM V334 OAKEY` shows 2,500 ft where the FAA says 5,000. From info-tool-web's inbox request 20261229-062641, which checked it against CIFP on 2,529 legs.
-
-  Border crossings carry records without a parsed fix, so their segments must stay listed.
 - [ ] **do first: `zoa mea` ignores MEAs that depend on direction.** `AirwayRestriction.mea_opposite` is parsed in `src/zoa_ref/nasr.py` and never used. It differs from `mea` on 845 segments and is higher on 500, such as V1 at sequence 160: 2,100 ft one way and 5,000 the other. The record's direction text says which way each applies.
 
   In the same change, read the border points that have no MEA record from AWY2: on V21, V387 and V440A the segment before one names the fix beyond the border.

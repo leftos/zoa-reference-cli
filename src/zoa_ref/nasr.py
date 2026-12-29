@@ -70,7 +70,7 @@ class AirwayRestriction:
     """MEA/MOCA altitude restrictions for an airway segment."""
 
     airway: str  # e.g., "V23", "J80"
-    sequence: int  # Links to AirwayFix sequence (segment ends at this point)
+    sequence: int  # Links to AirwayFix sequence (segment starts at this point)
     mea: int | None  # Minimum Enroute Altitude in feet
     mea_opposite: int | None  # MEA for opposite direction (may differ)
     moca: int | None  # Minimum Obstruction Clearance Altitude in feet

@@ -6,6 +6,7 @@ using airway data from the NASR module.
 
 import re
 from dataclasses import dataclass
+from itertools import pairwise
 
 from zoa_ref.nasr import (
     AirwayFix,
@@ -68,6 +69,47 @@ def clear_nasr_cache() -> None:
 # --- MEA Analysis ---
 
 
+def _airway_segments(
+    airway: str,
+    restrictions: dict[int, AirwayRestriction],
+    fixes: list[AirwayFix],
+    entry_fix: str | None,
+    exit_fix: str | None,
+) -> list[MeaSegment]:
+    """List the segments of one airway that carry an MEA, in sequence order.
+
+    A restriction applies from its point to the next point of the airway. A point
+    with no parsed fix is a U.S. border crossing, listed without coordinates.
+    The segments are limited to those between the entry and exit fixes only when
+    both are on the airway.
+    """
+    names = {fix.sequence: fix.identifier for fix in fixes}
+    sequences = {fix.identifier: fix.sequence for fix in fixes}
+    points = sorted(names.keys() | restrictions.keys())
+
+    entry_seq = sequences.get(entry_fix)
+    exit_seq = sequences.get(exit_fix)
+    if entry_seq is not None and exit_seq is not None:
+        first, last = sorted((entry_seq, exit_seq))
+        points = [seq for seq in points if first <= seq <= last]
+
+    segments: list[MeaSegment] = []
+    for start, end in pairwise(points):
+        restriction = restrictions.get(start)
+        if restriction is None or restriction.mea is None:
+            continue
+        segments.append(
+            MeaSegment(
+                airway=airway,
+                segment_start=names.get(start, "U.S. border"),
+                segment_end=names.get(end, "U.S. border"),
+                mea=restriction.mea,
+                moca=restriction.moca,
+            )
+        )
+    return segments
+
+
 def get_mea_for_route(route: str, altitude: int | None = None) -> MeaResult:
     """Get MEA requirements for airways in a route.
 
@@ -97,7 +139,6 @@ def get_mea_for_route(route: str, altitude: int | None = None) -> MeaResult:
     # Parse route to find airways and their entry/exit points
     parts = route.upper().split()
     segments: list[MeaSegment] = []
-    max_mea: int | None = None
 
     i = 0
     while i < len(parts):
@@ -131,59 +172,17 @@ def get_mea_for_route(route: str, altitude: int | None = None) -> MeaResult:
 
             # Look up MEA for this airway
             if airway in restrictions and airway in airways_data:
-                airway_restrictions = restrictions[airway]
-                airway_fixes = airways_data[airway]
-
-                # Find the sequence range for entry/exit fixes
-                entry_seq = None
-                exit_seq = None
-
-                for fix in airway_fixes:
-                    if entry_fix and fix.identifier == entry_fix:
-                        entry_seq = fix.sequence
-                    if exit_fix and fix.identifier == exit_fix:
-                        exit_seq = fix.sequence
-
-                # Get MEA for segments in the used portion
-                for seq, restr in airway_restrictions.items():
-                    # Determine if this segment is in our used portion
-                    in_range = True
-                    if entry_seq is not None and exit_seq is not None:
-                        min_seq = min(entry_seq, exit_seq)
-                        max_seq = max(entry_seq, exit_seq)
-                        # Segment at sequence N is between fix N-1 and fix N
-                        in_range = min_seq < seq <= max_seq
-
-                    if in_range and restr.mea is not None:
-                        # Find the fix identifiers for this segment
-                        segment_end = None
-                        segment_start = None
-                        for fix in airway_fixes:
-                            if fix.sequence == seq:
-                                segment_end = fix.identifier
-                            elif fix.sequence == seq - 10:  # Typical spacing is 10
-                                segment_start = fix.identifier
-
-                        # If we can't find exact fixes, use generic labels
-                        if not segment_start:
-                            segment_start = f"seq{seq - 10}"
-                        if not segment_end:
-                            segment_end = f"seq{seq}"
-
-                        segments.append(
-                            MeaSegment(
-                                airway=airway,
-                                segment_start=segment_start,
-                                segment_end=segment_end,
-                                mea=restr.mea,
-                                moca=restr.moca,
-                            )
-                        )
-
-                        if max_mea is None or restr.mea > max_mea:
-                            max_mea = restr.mea
+                segments += _airway_segments(
+                    airway,
+                    restrictions[airway],
+                    airways_data[airway],
+                    entry_fix,
+                    exit_fix,
+                )
 
         i += 1
+
+    max_mea = max((segment.mea for segment in segments), default=None)
 
     # Determine safety if altitude provided
     is_safe = None
