@@ -15,7 +15,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # Ubuntu is pinned: the locked Playwright has no Chromium for the 26.04 that
+        # ubuntu-latest now means, and a build on 24.04 runs on more systems.
+        os: [windows-latest, ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
     concurrency:
       group: test-${{ github.ref }}-${{ matrix.os }}
