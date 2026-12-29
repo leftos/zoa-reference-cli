@@ -11,14 +11,17 @@ import pytest
 from click.testing import CliRunner, Result
 
 from zoa_ref.nct_routes import (
+    DEFAULT_FLOWS,
     FlowError,
     Mismatch,
     XferAnswer,
     XferQuery,
+    alternative_flows,
     applicable_rows,
     item_key,
     load_data,
     lookup,
+    names_every_area,
     parse_flows,
 )
 
@@ -173,7 +176,7 @@ def test_piped_stdout_keeps_the_arrows(tmp_path):
         sys.executable,
         "-c",
         "from zoa_ref.cli import main; main()",
-        *("xfer", "zoa", "SFO", "--flow", "SFOW"),
+        *("xfer", "zoa", "SFO", "--flow", "SFOW,SMFS,RNOS"),
     ]
     try:
         result = subprocess.run(
@@ -568,7 +571,58 @@ def test_flow_not_set_warns_and_assumes(run):
     ],
 )
 def test_parse_flows(text: str, expected: set[str]):
-    assert parse_flows(text) == expected
+    assert parse_flows(text, DEFAULT_FLOWS) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "current", "expected"),
+    [
+        ("SFOE", "SFOW OAKE SMFN RNOS", "SFOE SMFN RNOS"),
+        ("SMFS", "SFOW OAKE SMFN RNON", "SFOW OAKE SMFS RNON"),
+        ("OAKE", "SFOW SJCE SMFS RNOS", "SFOW OAKE SMFS RNOS"),
+        ("SFOW", "SFOW OAKE SJCE SMFS RNOS", "SFOW SMFS RNOS"),
+        ("SFO10", "SFOW OAKE SMFN RNOS", "SFOE SFO10 SMFN RNOS"),
+    ],
+)
+def test_parse_flows_keeps_the_areas_not_named(text: str, current: str, expected: str):
+    assert parse_flows(text, frozenset(current.split())) == set(expected.split())
+
+
+@pytest.mark.parametrize(
+    ("area", "expected"),
+    [
+        (
+            "bay",
+            [
+                *("SFOW OAKE", "SFOW SJCE", "SFOW OAKE SJCE"),
+                *("SFOE", "SFOE SFO10", "SFOE SFO19"),
+            ],
+        ),
+        ("sacramento", ["SFOW SMFN RNON"]),
+        ("reno", ["SFOW SMFS RNOS"]),
+    ],
+)
+def test_alternative_flows_change_one_area(area: str, expected: list[str]):
+    kept = "SMFS RNON" if area == "bay" else ""
+    found = alternative_flows(frozenset({"SFOW", "SMFS", "RNON"}), area)
+    assert found == [frozenset(f"{flows} {kept}".split()) for flows in expected]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("SFOW,SMFS,RNOS", True),
+        ("oake smfn rnon", True),
+        ("SFO19 SMFS RNOS", True),
+        ("SFOW SMFS", False),
+        ("SFOW OAKE RNOS", False),
+        ("SMFS RNOS", False),
+        (",", False),
+        ("", False),
+    ],
+)
+def test_names_every_area(text: str, expected: bool):
+    assert names_every_area(text) is expected
 
 
 @pytest.mark.parametrize(
@@ -576,12 +630,12 @@ def test_parse_flows(text: str, expected: set[str]):
 )
 def test_parse_flows_refuses(text: str):
     with pytest.raises(FlowError):
-        parse_flows(text)
+        parse_flows(text, DEFAULT_FLOWS)
 
 
 def test_parse_flows_refuses_an_unknown_name():
     with pytest.raises(FlowError, match="ZZZ"):
-        parse_flows("ZZZ")
+        parse_flows("ZZZ", DEFAULT_FLOWS)
 
 
 def test_unknown_sector_exits_1(run):

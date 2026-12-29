@@ -19,6 +19,7 @@ from .charts import ZOA_AIRPORTS, fetch_charts_from_api
 from .commands import CHART_TYPE_ALIASES, VALID_CHART_TYPES
 from .frequency import get_prefetch_airports
 from .navaids import get_all_identifiers
+from .nct_routes import FLOW_ORDER
 from .procedures import CLASS_D_AIRPORTS
 
 # Commands that take airports as first argument (excluding 'list' which has special handling)
@@ -52,6 +53,7 @@ INTERACTIVE_COMMANDS = [
     "scratchpad",
     "scratch",
     "xfer",
+    "flow",
     "vis",
     "tdls",
     "strips",
@@ -280,6 +282,8 @@ class ZoaCompleter(Completer):
             yield from self._complete_list_command(words, word_index, current_prefix)
         elif first_word == "atis":
             yield from self._complete_atis(current_prefix)
+        elif first_word == "flow":
+            yield from self._complete_flows(current_prefix)
         elif first_word in ("sop", "proc"):
             yield from self._complete_sop(current_prefix)
         elif first_word in ("route",):
@@ -377,6 +381,13 @@ class ZoaCompleter(Completer):
         for airport in ATIS_AIRPORTS:
             if airport.startswith(prefix_upper):
                 yield Completion(airport, start_position=-len(prefix))
+
+    def _complete_flows(self, prefix: str) -> Iterator[Completion]:
+        """Complete NCT flow names."""
+        prefix_upper = prefix.upper()
+        for flow in FLOW_ORDER:
+            if flow.startswith(prefix_upper):
+                yield Completion(flow, start_position=-len(prefix))
 
     def _complete_sop(self, prefix: str) -> Iterator[Completion]:
         """Complete SOP airports (Class D + major)."""

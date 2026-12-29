@@ -172,6 +172,7 @@ INTERACTIVE_HELP_COMMANDS = [
     "  descent|des <arg1> <arg2>  - Descent calculator (altitudes or fixes)",
     "  mea <route> [-a <alt>]     - MEA/MOCA for route (alt in hundreds)",
     "  xfer <sector> <target> [class] [-f <flows>] [-e] - NCT handoff row",
+    "  flow [flow...]            - Show or set the NCT flows (e.g., flow SFOW OAKE)",
     "Settings:",
     "  setbrowser [browser]      - Set preferred browser (e.g., setbrowser firefox)",
     "  sethotkey [clear]         - Set global hotkey to focus this terminal",
@@ -534,6 +535,7 @@ Look up an NCT handoff row by sector and destination or route.
     SECTOR is an NCT sector, or zoa for the LOA's ZOA side.
     TARGET is a destination, fix, airway or complex.
     CLASS is an aircraft class such as J; without it every class prints.
+    Flows come from "zoa flow" unless --flow names them.
 
     \b
     Examples:
@@ -541,6 +543,22 @@ Look up an NCT handoff row by sector and destination or route.
       zoa xfer cedar SFO --entry
       zoa xfer grove SJC J --flow SJCE
       zoa xfer zoa SFO
+""",
+    "flow": """
+Show or set the NCT flows that "zoa xfer" uses.
+
+    \b
+    FLOWS are SFOW, SFOE, SFO10, SFO19, OAKE or SJCE for the Bay,
+    SMFS or SMFN for Sacramento, and RNOS or RNON for Reno.
+    Without any, the stored flows print.
+    An area you don't name keeps its flow.
+    Naming a Bay flow replaces the whole Bay choice.
+
+    \b
+    Examples:
+      zoa flow
+      zoa flow SFOW OAKE
+      zoa flow SMFN
 """,
     "uses": """
 uses - Find which procedures use a fix/waypoint
@@ -722,8 +740,14 @@ class ParsedArgs:
 
     positional: list[str]
     flags: dict[str, bool]
-    options: dict[str, str]
+    option_values: dict[str, list[str]]
+    unknown: list[str]
     show_help: bool = False
+
+    @property
+    def options(self) -> dict[str, str]:
+        """Each option's last value."""
+        return {name: values[-1] for name, values in self.option_values.items()}
 
 
 def print_interactive_help(include_misc: bool = True) -> None:
@@ -886,6 +910,31 @@ def open_in_browser(
     return True
 
 
+def _split_args(args: str) -> list[str]:
+    """Split typed arguments as a shell would, or on whitespace when a quote is unclosed."""
+    try:
+        return shlex.split(args)
+    except ValueError:
+        return args.strip().split()
+
+
+def _find_alias(part: str, definitions: dict[str, tuple[str, ...]]) -> str | None:
+    """Return the name of the flag or option a word is an alias of."""
+    return next((name for name, found in definitions.items() if part in found), None)
+
+
+def _split_attached_value(
+    part: str, option_defs: dict[str, tuple[str, ...]]
+) -> tuple[str, str] | None:
+    """Read '--option=value' or '-ovalue' as the option's name and its value."""
+    for name, aliases in option_defs.items():
+        for alias in aliases:
+            prefix = f"{alias}=" if alias.startswith("--") else alias
+            if part.startswith(prefix):
+                return name, part[len(prefix) :]
+    return None
+
+
 def parse_interactive_args(
     args: str,
     flag_defs: dict[str, tuple[str, ...]] | None = None,
@@ -896,55 +945,48 @@ def parse_interactive_args(
     Args:
         args: The input string to parse (e.g., "SFO LAX -a -n 10")
         flag_defs: Map of flag_name -> tuple of aliases (e.g., {"all": ("-a", "--all")})
-        option_defs: Map of option_name -> tuple of aliases that expect a value
+        option_defs: Map of option_name -> tuple of aliases that expect a value, as the
+            next word or attached ("--top=10", "-n10")
 
     Returns:
-        ParsedArgs with separated positional args, flags, and options.
+        ParsedArgs with separated positional args, flags, and options, and the words
+        starting with a dash that are none of these.
         The show_help field is True if --help or -h was specified.
     """
     flag_defs = flag_defs or {}
     option_defs = option_defs or {}
 
-    # Build reverse lookup: alias -> (type, name)
-    alias_map: dict[str, tuple[str, str]] = {}  # alias -> ("flag"|"option", name)
-    for name, aliases in flag_defs.items():
-        for alias in aliases:
-            alias_map[alias] = ("flag", name)
-    for name, aliases in option_defs.items():
-        for alias in aliases:
-            alias_map[alias] = ("option", name)
-
     positional: list[str] = []
     flags: dict[str, bool] = {}
-    options: dict[str, str] = {}
+    option_values: dict[str, list[str]] = {}
+    unknown: list[str] = []
     show_help = False
 
-    try:
-        parts = shlex.split(args)
-    except ValueError:
-        # Handle unclosed quotes gracefully
-        parts = args.strip().split()
-    i = 0
-    while i < len(parts):
-        part = parts[i]
+    parts = iter(_split_args(args))
+    for part in parts:
         if part in ("--help", "-h"):
             show_help = True
-        elif part in alias_map:
-            kind, name = alias_map[part]
-            if kind == "flag":
-                flags[name] = True
-            else:  # option
-                if i + 1 < len(parts):
-                    options[name] = parts[i + 1]
-                    i += 1
-                # If no value follows, silently ignore (usage error)
+        elif name := _find_alias(part, option_defs):
+            value = next(parts, None)
+            # An option with no value after it is ignored
+            if value is not None:
+                option_values.setdefault(name, []).append(value)
+        elif name := _find_alias(part, flag_defs):
+            flags[name] = True
         elif not part.startswith("-"):
             positional.append(part)
-        # Unknown flags starting with "-" are ignored
-        i += 1
+        elif attached := _split_attached_value(part, option_defs):
+            name, value = attached
+            option_values.setdefault(name, []).append(value)
+        else:
+            unknown.append(part)
 
     return ParsedArgs(
-        positional=positional, flags=flags, options=options, show_help=show_help
+        positional=positional,
+        flags=flags,
+        option_values=option_values,
+        unknown=unknown,
+        show_help=show_help,
     )
 
 

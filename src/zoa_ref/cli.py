@@ -46,6 +46,7 @@ from .commands import (
     do_uses_lookup,
     do_vatsim_radar,
     do_xfer_lookup,
+    do_flow,
 )
 from .descent import is_fix_identifier
 from .distance import compute_bearing, compute_distance
@@ -363,15 +364,22 @@ def mea(route: tuple[str, ...], altitude: int | None):
 @click.argument("sector")
 @click.argument("target")
 @click.argument("aircraft", required=False, default="")
-@click.option("--flow", "-f", default=None, help="Flows to use, such as SFOW,SMFN")
+@click.option("--flow", "-f", multiple=True, help="Flows to use, such as SFOW,SMFN")
 @click.option(
     "--entry",
     "-e",
     is_flag=True,
     help="Rows into the sector instead of out of it",
 )
-def xfer(sector: str, target: str, aircraft: str, flow: str | None, entry: bool):
-    if not do_xfer_lookup(sector, target, aircraft, flow, entry):
+def xfer(sector: str, target: str, aircraft: str, flow: tuple[str, ...], entry: bool):
+    if not do_xfer_lookup(sector, target, aircraft, ",".join(flow), entry):
+        raise SystemExit(1)
+
+
+@main.command(help=COMMAND_HELP["flow"].strip())
+@click.argument("flows", nargs=-1)
+def flow(flows: tuple[str, ...]):
+    if not do_flow(" ".join(flows)):
         raise SystemExit(1)
 
 

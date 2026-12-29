@@ -37,6 +37,11 @@ PLAYWRIGHT_BROWSERS_DIR = Path.home() / ".zoa-ref" / "browsers"
 HOTKEY_PREF_FILE = Path.home() / ".zoa-ref" / "hotkey_pref.txt"
 
 # =============================================================================
+# NCT Flow Settings
+# =============================================================================
+NCT_FLOWS_FILE = Path.home() / ".zoa-ref" / "nct_flows.json"
+
+# =============================================================================
 # Base URL
 # =============================================================================
 REFERENCE_BASE_URL = "https://reference.oakartcc.org"

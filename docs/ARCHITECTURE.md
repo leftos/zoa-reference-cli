@@ -27,7 +27,8 @@ The rule that shapes it: command logic lives once in `commands.py`, and both the
 | Change how NCT handoff data is drafted from the PDFs | `tools/extract_nct_routes.py` (`capture_pdf`, then `normalize`) → `tests/test_extract_nct_routes.py` → `tests/fixtures/nct_extract/` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
 | Correct a value in the NCT data, or review a new SOP or LOA version | `tools/nct_corrections.json` → `tools/apply_nct_review.py` → `src/zoa_ref/data/nct_routes.json` → `tests/test_nct_routes_data.py` | [`plans/nct-data-rulings.md`](plans/nct-data-rulings.md) |
 | Change which NCT rows apply under a flow, or how conflicts are judged | `src/zoa_ref/nct_routes.py` → `tests/test_nct_routes.py` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
-| Change what `zoa xfer` answers or how it prints | `src/zoa_ref/nct_routes.py` (`lookup`) → `src/zoa_ref/display.py` (`format_xfer_line`, `display_xfer`) → `src/zoa_ref/commands.py` (`do_xfer_lookup`) → the five command registries → `tests/test_nct_xfer.py` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
+| Change what `zoa xfer` answers or how it prints | `src/zoa_ref/nct_routes.py` (`lookup`) → `src/zoa_ref/display.py` (`format_xfer_line`, `display_xfer`) → `src/zoa_ref/commands.py` (`do_xfer_lookup`, `_printed_answer`) → the five command registries → `tests/test_nct_xfer.py` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
+| Change how the NCT flows are stored, shown or set (`zoa flow`) | `src/zoa_ref/flow_setting.py` → `src/zoa_ref/commands.py` (`do_flow`, `resolve_xfer_flows`) → `tests/test_flow_setting.py`, `tests/test_flow_setting_lock.py` | none |
 | Regenerate the NCT errata list | `tools/check_nct_reciprocals.py` → `tools/nct_errata_known.md` (the hand-found items) → `docs/nct-errata.md` (generated) → `tests/test_check_nct_reciprocals.py` | [`nct-errata.md`](nct-errata.md) |
 
 ## Layers
@@ -37,9 +38,15 @@ Modules are flat in `src/zoa_ref/`; the import graph below was read from the `fr
 - **Entry points** (`cli.py`, `interactive.py`): `cli.py` holds the Click group (`main`, with `ImplicitChartGroup` from `cli_utils.py` so `zoa OAK CNDEL5` becomes a chart lookup) and one command per feature. `interactive.py` holds the prompt loop, `_handle_*_interactive` handlers and the `INTERACTIVE_COMMANDS` prefix registry. Both delegate to `commands.py`. `interactive.py` imports `main` from `cli.py` inside each handler, and `cli.py` imports `interactive` at module level.
 - **Shared commands and output** (`commands.py`, `display.py`): `commands.py` owns the `do_*` implementations for both front ends and imports nearly every feature module. `display.py` formats every result type and imports the feature modules for their types only.
 - **CLI support** (`cli_utils.py`, `input.py`, `autocomplete.py`, `completers.py`): help text (`COMMAND_HELP`), `InteractiveContext`, browser preference, prompt session and history, tab completion. `autocomplete.py` and `completers.py` reach into `commands.py`, `charts.py`, `procedures.py`, `navaids.py`, `atis.py` and `cache.py`.
-- **Feature modules** (`charts.py`, `procedures.py`, `routes.py`, `atis.py`, `metar.py`, `icao.py`, `positions.py`, `scratchpads.py`, `frequency.py`, `descent.py`, `distance.py`, `mea.py`, `approaches.py`, `airways.py`, `fuzzy.py`, `nct_routes.py`): one lookup each. `nct_routes.py` is the core over the reviewed NCT handoff data. It decides which rows apply under the active flows (`applicable_rows`, `rows_for`, `row_applies`, `VALID_FLOW_SETS`).
+- **Feature modules** (`charts.py`, `procedures.py`, `routes.py`, `atis.py`, `metar.py`, `icao.py`, `positions.py`, `scratchpads.py`, `frequency.py`, `descent.py`, `distance.py`, `mea.py`, `approaches.py`, `airways.py`, `fuzzy.py`, `nct_routes.py`, `flow_setting.py`): one lookup each, apart from `flow_setting.py`.
 
-  It also decides which rows are reciprocal or in conflict (`find_reciprocals`, `conflicts`, `conflicts_by_row`, `conflicts_in_file`), and `lookup` answers an `XferQuery` with an `XferAnswer`: the rows that match the target, with a catch-all row answering only for the classes no named row covers. `do_xfer_lookup` in `commands.py` is the one command that uses it, as `zoa xfer`; `display.py` prints the answer (`format_xfer_line`, `display_xfer`). `charts.py` uses the charts API and `pypdf`; `procedures.py` extracts SOP PDF text. `approaches.py` reads both `charts.py` and `cifp.py`; `charts.py` in turn imports `approaches.py`, `cifp.py`, `fuzzy.py` and `navaids.py`.
+  `flow_setting.py` stores the NCT flows per area with the time each was set; it imports `config.py` and `nct_routes.py`.
+
+  `nct_routes.py` is the core over the reviewed NCT handoff data. It decides which rows apply under the active flows (`applicable_rows`, `rows_for`, `row_applies`, `VALID_FLOW_SETS`).
+
+  It also decides which rows are reciprocal or in conflict (`find_reciprocals`, `conflicts`, `conflicts_by_row`, `conflicts_in_file`), and `lookup` answers an `XferQuery` with an `XferAnswer`: the rows that match the target, with a catch-all row answering only for the classes no named row covers. `do_xfer_lookup` in `commands.py` is the one command that calls `lookup`, as `zoa xfer`; `display.py` prints the answer (`format_xfer_line`, `display_xfer`).
+
+  `charts.py` uses the charts API and `pypdf`; `procedures.py` extracts SOP PDF text. `approaches.py` reads both `charts.py` and `cifp.py`; `charts.py` in turn imports `approaches.py`, `cifp.py`, `fuzzy.py` and `navaids.py`.
 - **Browser** (`browser.py`, `playwright_bootstrap.py`, `hotkey.py`): `BrowserSession` wraps Playwright's sync API; `playwright_bootstrap.py`, called from `cli.py`'s `main` on every launch, points Playwright at `~/.zoa-ref/browsers` and downloads Chromium there on first run; `hotkey.py` is Windows-only (ctypes) global-hotkey focus management.
 - **Data** (`cifp.py`, `nasr.py`, `navaids.py`, `waypoints.py`): `cifp.py` downloads and parses FAA CIFP; `nasr.py` downloads and parses NASR (navaids, airways); `navaids.py` re-exports navaid functions from `nasr.py` and adds aliasing; `waypoints.py` builds coordinate lookups from CIFP and navaids. `cifp.py` imports `cache.py` and `navaids.py`; `nasr.py` imports `cache.py`.
 - **Foundation** (`cache.py`, `config.py`): `config.py` holds constants (cache dir, TTL, base URLs) and imports nothing from the package. `cache.py` imports only `config.py` and owns AIRAC math (`AIRAC_EPOCH`, `get_current_airac_cycle`) and the per-cycle caches.
@@ -59,6 +66,14 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - **A data file ships two ways.** Anything under `src/zoa_ref/data/` needs `[tool.setuptools.package-data]` in `pyproject.toml` for the wheel and the `--add-data` argument in `build_exe.py` for the standalone build.
 - **The NCT extractor lists its non-handoff pages.** `SOP_NON_HANDOFF_PAGES` and `LOA_NON_HANDOFF_PAGES` in `tools/extract_nct_routes.py` name the pages whose ruled grids are not handoff tables, and any other unrecognised grid fails the run. A new document version with shifted pages fails until a person checks those pages and updates the lists.
 - **A command lives in five registries.** Adding a command means a `@main.command` in `cli.py`, an entry in `INTERACTIVE_COMMANDS` in `interactive.py`, `COMMAND_HELP` and `INTERACTIVE_HELP_COMMANDS` in `cli_utils.py`, and `INTERACTIVE_COMMANDS` (a plain list) in `autocomplete.py`. No test enforces that they agree, so a missed one shows up as a command missing in interactive mode, help or tab completion.
+
+  An `INTERACTIVE_COMMANDS` prefix ending in a space also matches its word typed alone (`match_command` in `interactive.py`), so its handler has to print something for empty arguments.
+- **The flows file is read and replaced under one lock.** Every read and replace of `nct_flows.json` goes through `flow_setting.py`, which holds an operating-system lock on `nct_flows.lock`, since several copies of `zoa` can run at once.
+
+  A change holds the lock from its read to its replace (`change_flow_setting`); a lookup reads without it when it can't be had (`load_flow_setting`).
+- **`_printed_answer` repeats what `display.py` prints.** A lookup names an assumed area only when another flow there changes the printed answer, which `_printed_answer` in `commands.py` judges from `format_xfer_line` and the mismatch fields.
+
+  A change to what `_display_xfer_mismatch` or `display_xfer` prints needs the same change there.
 - **Unknown first argument means a chart query.** `ImplicitChartGroup.parse_args` in `cli_utils.py` rewrites any first argument that is not a registered command into `chart <args>` (and `OAK sop` into `sop OAK`), so a mistyped command runs a chart lookup instead of erroring.
 - **Charts-API code renames.** The FAA renamed the arrival chart code `STAR` to `STR`; `charts.py` maps it back at the API boundary (`tests/test_charts_chart_code.py` covers it). `approaches.py` takes STARs from CIFP and uses the charts API only for approach charts, so a STAR code rename can't reach it; its `chart_code == "IAP"` filter still could.
 - **CIFP fixed-column offsets.** `cifp.py` decodes 132-column ARINC 424 records by position; `tests/conftest.py` `make_cifp_line` builds test records column by column, and `tests/test_conftest_fixture.py` checks that fields land in the expected columns. A column change in the parser needs the fixture to agree.
@@ -91,8 +106,12 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - `tests/test_nct_routes_data.py`: the committed `src/zoa_ref/data/nct_routes.json` against the owner's rulings and values typed from the pages.
 - `tests/test_nct_routes.py`: the core in `nct_routes.py` (which rows apply under each flow set, specific-flow displacement, reciprocals and conflicts).
 - `tests/test_nct_xfer.py`: `zoa xfer`: target matching, catch-all and airport-filed rows, flow assumption, and the output lines.
+- `tests/test_flow_setting.py`: the stored flows in `flow_setting.py`, the `flow` command and the flow notices of `xfer`. The `nct_flows_file` fixture in `tests/conftest.py` keeps every test away from the real setting.
+- `tests/test_flow_setting_lock.py`: the lock around the flows file; it exercises the lock of the platform it runs on, so the Windows lock needs Windows.
+- `tests/test_interactive_args.py`: option parsing in interactive mode (`parse_interactive_args`) and what `xfer` and `flow` refuse.
+- `tests/test_interactive_dispatch.py`: how the interactive loop finds a command's handler (`match_command`).
 - `tests/test_check_nct_reciprocals.py`: the errata tool, including that the committed `docs/nct-errata.md` is current.
-- Untested: the browser, interactive loop, hotkey, routes and ICAO modules have no tests, and in `procedures.py` only the query parsing does.
+- Untested: the browser, hotkey, routes and ICAO modules have no tests, in the interactive loop only command dispatch and argument handling do, and in `procedures.py` only the query parsing does.
 
 ## Deep docs
 

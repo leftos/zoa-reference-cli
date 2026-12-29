@@ -3,6 +3,7 @@
 import sys
 import time
 import webbrowser
+from collections.abc import Callable
 
 import click
 
@@ -10,6 +11,7 @@ from .autocomplete import ChartListCache, ZoaCompleter
 from .browser import BrowserSession
 from .cli_utils import (
     InteractiveContext,
+    ParsedArgs,
     parse_interactive_args,
     print_interactive_help,
     print_command_help,
@@ -39,6 +41,7 @@ from .commands import (
     do_uses_lookup,
     do_vatsim_radar,
     do_xfer_lookup,
+    do_flow,
 )
 from .descent import is_fix_identifier
 from .icao import CodesPage
@@ -49,6 +52,22 @@ from .input import (
     NoDuplicatesFileHistory,
     HISTORY_FILE,
 )
+
+
+def _refuse_unknown_options(parsed: ParsedArgs) -> bool:
+    """Print an error for each option the command doesn't know, telling whether there was one."""
+    for word in parsed.unknown:
+        click.echo(f"Unknown option '{word}'.", err=True)
+    return bool(parsed.unknown)
+
+
+def _parse_number(option: str, value: str) -> int | None:
+    """Read an option's whole number, or print an error and return None."""
+    try:
+        return int(value)
+    except ValueError:
+        click.echo(f"Invalid value for {option}: '{value}' isn't a number.", err=True)
+        return None
 
 
 def _handle_list_interactive(args: str) -> None:
@@ -245,7 +264,9 @@ def _handle_chart_interactive(query: str, ctx: InteractiveContext) -> None:
 
     # Determine rotation
     if parsed.options.get("rotate"):
-        rotation: int | None = int(parsed.options["rotate"])
+        rotation = _parse_number("--rotate", parsed.options["rotate"])
+        if rotation is None:
+            return
     elif parsed.flags.get("rotate_flag"):
         rotation = 90
     elif parsed.flags.get("no_rotate"):
@@ -307,8 +328,11 @@ def _handle_vr_interactive(args: str) -> None:
         print_command_help("vr", main)
         return
     airports = parsed.positional if parsed.positional else None
-    zoom_str = parsed.options.get("zoom")
-    zoom = int(zoom_str) if zoom_str else None
+    zoom = None
+    if parsed.options.get("zoom"):
+        zoom = _parse_number("--zoom", parsed.options["zoom"])
+        if zoom is None:
+            return
     do_vatsim_radar(airports, zoom)
 
 
@@ -476,6 +500,8 @@ def _handle_xfer_interactive(args: str) -> None:
         flag_defs={"entry": ("-e", "--entry")},
         option_defs={"flow": ("-f", "--flow")},
     )
+    if not parsed.show_help and _refuse_unknown_options(parsed):
+        return
     if parsed.show_help or not 2 <= len(parsed.positional) <= 3:
         from .cli import main
 
@@ -487,9 +513,23 @@ def _handle_xfer_interactive(args: str) -> None:
         sector,
         target,
         aircraft[0] if aircraft else "",
-        parsed.options.get("flow"),
+        ",".join(parsed.option_values.get("flow", [])),
         parsed.flags.get("entry", False),
     )
+
+
+def _handle_flow_interactive(args: str) -> None:
+    """Handle 'flow [flows...]' command in interactive mode."""
+    parsed = parse_interactive_args(args)
+    if parsed.show_help:
+        from .cli import main
+
+        print_command_help("flow", main)
+        return
+    if _refuse_unknown_options(parsed):
+        return
+
+    do_flow(" ".join(parsed.positional))
 
 
 def _handle_setbrowser_interactive(args: str) -> None:
@@ -579,6 +619,7 @@ INTERACTIVE_COMMANDS: dict[str, tuple] = {
     "apps ": (_handle_approaches_interactive, 5, False),
     "mea ": (_handle_mea_interactive, 4, False),
     "xfer ": (_handle_xfer_interactive, 5, False),
+    "flow ": (_handle_flow_interactive, 5, False),
     "cifp ": (_handle_cifp_interactive, 5, False),
     "uses ": (_handle_uses_interactive, 5, False),
     "position ": (_handle_position_interactive, 9, True),
@@ -592,6 +633,38 @@ INTERACTIVE_COMMANDS: dict[str, tuple] = {
     "setbrowser": (_handle_setbrowser_interactive, 10, False),
     "sethotkey": (_handle_sethotkey_interactive, 9, True),
 }
+
+
+def _airport_sop_args(query: str) -> str | None:
+    """Rewrite 'OAK sop 2-2' as the sop handler's 'OAK 2-2', or return None for another query."""
+    parts = query.split(None, 2)
+    if len(parts) < 2 or parts[1].lower() not in ("sop", "proc"):
+        return None
+    return " ".join([parts[0], *parts[2:]])
+
+
+def match_command(query: str) -> tuple[Callable[..., None], str, bool] | None:
+    """Find the registered command a query starts with, with or without 'zoa' before it.
+
+    A prefix ending in a space also matches its word typed alone. In 'zoa sop 2-2' the
+    'zoa' is the facility, so that query matches no command.
+
+    Args:
+        query: What the user typed, without surrounding whitespace.
+
+    Returns:
+        The handler, its arguments and whether it needs the context, or None when no
+        command matches.
+    """
+    first_word, _, rest = query.partition(" ")
+    if first_word.lower() == "zoa" and _airport_sop_args(query) is None:
+        query = rest.lstrip()
+    lower_query = query.lower()
+    for prefix, (handler, prefix_len, needs_ctx) in INTERACTIVE_COMMANDS.items():
+        is_bare_word = prefix.endswith(" ") and lower_query == prefix[:-1]
+        if is_bare_word or lower_query.startswith(prefix):
+            return handler, query[prefix_len:], needs_ctx
+    return None
 
 
 class StartupStep:
@@ -752,23 +825,14 @@ def interactive_mode(use_playwright: bool = False):
                 continue
 
             # Check command registry
-            handled = False
-            for prefix, (
-                handler,
-                prefix_len,
-                needs_ctx,
-            ) in INTERACTIVE_COMMANDS.items():
-                if lower_query.startswith(prefix):
-                    args = query[prefix_len:]
-                    if needs_ctx:
-                        handler(args, ctx)
-                    else:
-                        handler(args)
-                    click.echo()
-                    handled = True
-                    break
-
-            if handled:
+            matched = match_command(query)
+            if matched is not None:
+                handler, args, needs_ctx = matched
+                if needs_ctx:
+                    handler(args, ctx)
+                else:
+                    handler(args)
+                click.echo()
                 continue
 
             # Handle explicit "chart" command prefix (alias for implicit chart lookup)
@@ -783,10 +847,8 @@ def interactive_mode(use_playwright: bool = False):
                 # Fall through to chart lookup below
 
             # Check for "AIRPORT sop/proc" pattern before chart fallback
-            parts = query.split(None, 2)  # Split into max 3 parts
-            if len(parts) >= 2 and parts[1].lower() in ("sop", "proc"):
-                # Rewrite "OAK sop 2-2" -> "OAK 2-2" as args to sop handler
-                sop_args = parts[0] + (" " + parts[2] if len(parts) > 2 else "")
+            sop_args = _airport_sop_args(query)
+            if sop_args is not None:
                 _handle_sop_interactive(sop_args, ctx)
                 click.echo()
                 continue

@@ -2,11 +2,14 @@
 
 import re
 import webbrowser
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from collections.abc import Set as AbstractSet
+from datetime import datetime
 from pathlib import Path
 
 import click
 
+from . import config, flow_setting
 from .atis import ATIS_AIRPORTS, fetch_all_atis, fetch_atis
 from .browser import BrowserSession, _calculate_viewport_size
 from .cache import get_airac_for_caching, get_processed_pdf_path, link_stable_pdf
@@ -47,6 +50,7 @@ from .display import (
     display_scratchpad_facilities,
     display_scratchpads,
     display_xfer,
+    format_xfer_line,
 )
 from .frequency import record_airport
 from .icao import (
@@ -61,12 +65,18 @@ from .nasr import ensure_nasr_data
 from .navaids import search_navaids
 from .nct_routes import (
     DEFAULT_FLOWS,
+    FLOW_AREAS,
     FlowError,
     UnknownClassError,
     UnknownSectorError,
+    XferAnswer,
     XferQuery,
+    alternative_flows,
     flow_names,
+    in_flow_order,
     lookup,
+    named_areas,
+    names_every_area,
     parse_flows,
 )
 from .positions import open_positions_browser, search_positions
@@ -1688,21 +1698,180 @@ def do_mea_lookup(route: str, altitude: int | None = None) -> None:
     display_mea(result)
 
 
-def resolve_xfer_flows(flow_arg: str | None) -> tuple[frozenset[str], bool]:
+def _unusable_setting_notice(problem: flow_setting.FlowSettingError) -> str:
+    return f"Can't use the stored flows: {problem}. Set them again with: zoa flow SFOW SMFS RNOS"
+
+
+def _area_names(areas: Iterable[str]) -> str:
+    return " and ".join(area.capitalize() for area in areas)
+
+
+def _age_notices(set_times: dict[str, datetime]) -> list[str]:
+    """Say how old the stored flows a lookup uses are, when some are old.
+
+    Args:
+        set_times: When each area taken from the setting was set.
+    """
+    now = flow_setting.current_time()
+    old = {
+        area: set_at
+        for area, set_at in set_times.items()
+        if now - set_at > flow_setting.STALE_AFTER
+    }
+    if not old:
+        return []
+    age = flow_setting.describe_age(min(old.values()), now)
+    if len(old) == 1:
+        return [f"{_area_names(old)} flow was set {age}. Change it with: zoa flow"]
+    subject = "Flows" if len(old) == len(FLOW_AREAS) else f"{_area_names(old)} flows"
+    return [f"{subject} were set {age}. Change them with: zoa flow"]
+
+
+def resolve_xfer_flows(
+    flow_arg: str | None,
+) -> tuple[frozenset[str], list[str], list[str]]:
     """Work out which flows an NCT handoff lookup uses.
+
+    Typed flows win, then the stored ones, then the defaults, each area on its own.
 
     Args:
         flow_arg: The flows typed with the command. None, or text naming no flow, counts as none.
 
     Returns:
-        The flows, and whether they were assumed rather than given.
+        The flows, the notices to print about where they came from, and the assumed areas
+        no notice names, which matter only if another flow there changes the answer.
 
     Raises:
         FlowError: The typed flows aren't flows or can't run together.
     """
-    if flow_arg is None or not flow_names(flow_arg):
-        return DEFAULT_FLOWS, True
-    return parse_flows(flow_arg), False
+    typed = flow_arg or ""
+    if names_every_area(typed):
+        return parse_flows(typed, DEFAULT_FLOWS), [], []
+    notices = []
+    try:
+        setting = flow_setting.load_flow_setting()
+    except flow_setting.FlowSettingError as exc:
+        setting = {}
+        notices.append(_unusable_setting_notice(exc))
+    effective = flow_setting.effective_flows(setting, typed)
+    if not setting and not flow_names(typed):
+        notices.append("Flow not set: assuming SFOW, SMFS, RNOS.")
+        return effective.flows, notices, []
+    notices += _age_notices(effective.set_times)
+    return effective.flows, notices, effective.assumed
+
+
+def do_flow(text: str) -> bool:
+    """Show the stored NCT flows, or set the ones named.
+
+    Args:
+        text: Flow names separated by commas or whitespace. An area they don't name keeps
+            its flow, and text naming no flow shows the setting.
+
+    Returns:
+        False after printing an error, True after printing the flows.
+    """
+    if not flow_names(text):
+        return _show_flow_setting()
+    try:
+        chosen = parse_flows(text, DEFAULT_FLOWS)
+        setting, problem = flow_setting.change_flow_setting(chosen, named_areas(text))
+    except FlowError as exc:
+        click.echo(str(exc), err=True)
+        return False
+    except OSError as exc:
+        path = config.NCT_FLOWS_FILE
+        click.echo(f"Can't save the flows to {path}: {exc.strerror or exc}", err=True)
+        return False
+    if problem is not None:
+        click.echo(_unusable_setting_notice(problem), err=True)
+    effective = flow_setting.effective_flows(setting, "")
+    assumed = (
+        f" ({_assumed_areas_text(effective.assumed)})" if effective.assumed else ""
+    )
+    click.echo(f"Flows: {' '.join(in_flow_order(effective.flows))}{assumed}")
+    return True
+
+
+def _assumed_areas_text(assumed: list[str]) -> str:
+    return f"{_area_names(assumed)} not set, assumed"
+
+
+def _show_flow_setting() -> bool:
+    """Print the flows in use, the stored ones' ages and which are assumed.
+
+    Returns:
+        False after printing an error, True after printing the flows.
+    """
+    try:
+        setting = flow_setting.load_flow_setting()
+    except flow_setting.FlowSettingError as exc:
+        click.echo(_unusable_setting_notice(exc), err=True)
+        return False
+    if not setting:
+        click.echo("Flow not set: xfer assumes SFOW, SMFS, RNOS.")
+        return True
+    effective = flow_setting.effective_flows(setting, "")
+    now = flow_setting.current_time()
+    ages = {
+        area: flow_setting.describe_age(set_at, now)
+        for area, set_at in effective.set_times.items()
+    }
+    if not effective.assumed and len(set(ages.values())) == 1:
+        shown = f"set {ages['bay']}"
+    else:
+        shown = ", ".join(
+            f"{area.capitalize()} set {age}" for area, age in ages.items()
+        )
+    if effective.assumed:
+        shown += f"; {_assumed_areas_text(effective.assumed)}"
+    click.echo(f"Flows: {' '.join(in_flow_order(effective.flows))} ({shown})")
+    return True
+
+
+def _printed_answer(
+    query: XferQuery, answer: XferAnswer, chosen: AbstractSet[str]
+) -> list[tuple[object, ...]]:
+    """Return what an answer prints for each row, apart from padding, to compare two answers."""
+    printed: list[tuple[object, ...]] = []
+    for row in answer.rows:
+        printed.append((format_xfer_line(row, query, answer, chosen, 0),))
+        for mismatch in answer.mismatches.get(row["id"], []):
+            exit_row, entry_row, field = mismatch[:3]
+            printed.append(
+                (
+                    field,
+                    *(exit_row["from"], exit_row["page"], exit_row[field]),
+                    *(entry_row["to"], entry_row["page"], entry_row[field]),
+                )
+            )
+    return printed
+
+
+def _assumed_flow_notices(
+    query: XferQuery,
+    answer: XferAnswer,
+    chosen: AbstractSet[str],
+    assumed: list[str],
+) -> list[str]:
+    """Name each assumed area where another flow would change what the lookup prints.
+
+    Args:
+        query: What was asked.
+        answer: What the lookup found under the chosen flows.
+        chosen: The flows the lookup used.
+        assumed: The areas whose flow was neither typed nor stored.
+    """
+    printed = _printed_answer(query, answer, chosen)
+    return [
+        f"{area.capitalize()} flow not set: "
+        f"assuming {' '.join(in_flow_order(chosen & FLOW_AREAS[area]))}."
+        for area in assumed
+        if any(
+            _printed_answer(query, lookup(query, flows), flows) != printed
+            for flows in alternative_flows(chosen, area)
+        )
+    ]
 
 
 def do_xfer_lookup(
@@ -1714,7 +1883,7 @@ def do_xfer_lookup(
         sector: An NCT sector, or zoa for the LOA's ZOA side.
         target: A destination, fix, airway or complex.
         aircraft: An aircraft class, or blank for every class.
-        flow_arg: The flows to use, or None to assume the defaults and say so.
+        flow_arg: The flows to use. An area they don't name takes its stored or default flow.
         entry: Read rows into the sector instead of out of it.
 
     Returns:
@@ -1722,13 +1891,14 @@ def do_xfer_lookup(
     """
     query = XferQuery(sector, target, aircraft, entry)
     try:
-        chosen, assumed = resolve_xfer_flows(flow_arg)
+        chosen, notices, assumed = resolve_xfer_flows(flow_arg)
         answer = lookup(query, chosen)
     except (FlowError, UnknownSectorError, UnknownClassError) as exc:
         click.echo(str(exc), err=True)
         return False
-    if assumed:
-        click.echo("Flow not set: assuming SFOW, SMFS, RNOS.", err=True)
+    notices += _assumed_flow_notices(query, answer, chosen, assumed)
+    for notice in notices:
+        click.echo(notice, err=True)
     display_xfer(query, answer, chosen)
     return True
 

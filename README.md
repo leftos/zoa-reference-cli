@@ -143,7 +143,23 @@ zoa xfer grove SJC J --flow SJCE     # Use the SJCE flow
 zoa xfer zoa SFO                     # The LOA's ZOA side
 ```
 
-The sector is an NCT sector, or `zoa` for the LOA's ZOA side. The aircraft class is optional; without it every class prints. When no flow is given, the lookup assumes SFOW, SMFS and RNOS and says so on stderr.
+The sector is an NCT sector, or `zoa` for the LOA's ZOA side. The aircraft class is optional; without it every class prints. `--flow` can be repeated, and the values combine.
+
+A lookup takes each area's flows (Bay, Sacramento, Reno) from `--flow`, then from the flows stored with `zoa flow`, then from the defaults SFOW, SMFS and RNOS. With nothing typed or stored it says on stderr that it assumes the defaults.
+
+Otherwise it names an area that took its default only when another flow there would change the answer, and names stored flows set more than 12 hours ago with their age.
+
+### NCT Flows
+
+Show or set the flows that `zoa xfer` uses:
+
+```bash
+zoa flow                  # Show the flows, their age and which are assumed
+zoa flow SFOW OAKE        # Set the Bay flows
+zoa flow SMFN             # Set Sacramento
+```
+
+The flows are SFOW, SFOE, SFO10, SFO19, OAKE or SJCE for the Bay, SMFS or SMFN for Sacramento and RNOS or RNON for Reno. Only the areas you name are stored, each with the time it was set; naming a Bay flow replaces the whole Bay choice. The setting is kept in `~/.zoa-ref/nct_flows.json`.
 
 ### Airline Lookup
 
@@ -276,7 +292,8 @@ zoa --playwright         # Use managed Playwright browser with tab reuse
 In interactive mode:
 - The browser stays open between queries for faster lookups
 - ICAO code lookups use a persistent background page for instant results
-- All commands work without the `zoa` prefix
+- All commands work without the `zoa` prefix; a leading `zoa` is dropped, except before `sop` and `proc`, where it names the ZOA facility
+- An option's value can be the next word or attached (`--flow=SFOE`, `-fSFOE`); `xfer` and `flow` refuse options they don't know
 - `--playwright` mode reuses browser tabs for charts (avoids tab accumulation)
 
 Available interactive commands:
@@ -297,6 +314,7 @@ Available interactive commands:
 - `approaches <airport> <star|fix>` / `apps` - Find approaches for STAR/fix
 - `descent <alt> <alt|nm>` / `des` - Descent calculator
 - `xfer <sector> <target> [class] [-f <flows>] [-e]` - Look up an NCT handoff row
+- `flow [flow...]` - Show or set the NCT flows (e.g., `flow SFOW OAKE`)
 - `vis` - Open airspace visualizer
 - `tdls [facility]` - Open TDLS
 - `strips [facility]` - Open flight strips
@@ -333,7 +351,7 @@ Available interactive commands:
 - `--no-cache` - Bypass cache and fetch fresh data
 
 ### Xfer Command
-- `-f, --flow FLOWS` - Flows to use, such as `SFOW,SMFN`
+- `-f, --flow FLOWS` - Flows to use, such as `SFOW,SMFN`; repeatable
 - `-e, --entry` - Rows into the sector instead of out of it
 
 ### Scratchpad Command

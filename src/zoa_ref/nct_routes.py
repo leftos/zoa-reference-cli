@@ -128,11 +128,11 @@ class _Lookup(NamedTuple):
     applicable: list[Row]
 
 
-_FLOW_GROUPS = (
-    (frozenset({"SFOW", "SFOE"}), "SFOW"),
-    (frozenset({"SMFS", "SMFN"}), "SMFS"),
-    (frozenset({"RNOS", "RNON"}), "RNOS"),
-)
+FLOW_AREAS = {
+    "bay": frozenset({"SFOW", "SFOE", "SFO10", "SFO19", "OAKE", "SJCE"}),
+    "sacramento": frozenset({"SMFS", "SMFN"}),
+    "reno": frozenset({"RNOS", "RNON"}),
+}
 _FLOWS_SPLIT = re.compile(r"[,\s]+")
 _ZOA_SECTOR = "zoa"
 _NOISE_WORDS = frozenset(
@@ -407,14 +407,39 @@ def flow_names(text: str) -> list[str]:
     return [name for name in _FLOWS_SPLIT.split(text.strip()) if name]
 
 
-def parse_flows(text: str) -> frozenset[str]:
+def named_areas(text: str) -> frozenset[str]:
+    """Tell which areas of ``FLOW_AREAS`` typed flows name a flow in.
+
+    Args:
+        text: Flow names separated by commas or whitespace, in any case.
+    """
+    named = {name.upper() for name in flow_names(text)}
+    return frozenset(area for area, flows in FLOW_AREAS.items() if named & flows)
+
+
+def names_every_area(text: str) -> bool:
+    """Tell whether typed flows name one in each area: the Bay, Sacramento and Reno.
+
+    Args:
+        text: Flow names separated by commas or whitespace, in any case.
+    """
+    return named_areas(text) == FLOW_AREAS.keys()
+
+
+def in_flow_order(flows: AbstractSet[str]) -> list[str]:
+    """List flows in the order they are always shown in."""
+    return [flow for flow in FLOW_ORDER if flow in flows]
+
+
+def parse_flows(text: str, current: AbstractSet[str]) -> frozenset[str]:
     """Read a typed list of flows into a complete flow set.
 
     Args:
         text: Flow names separated by commas or whitespace, in any case.
+        current: A complete flow set, which answers for the areas the text doesn't name.
 
     Returns:
-        The named flows with each one's parent, and the default flow of any group
+        The named flows with each one's parent, and the current flows of any area
         (Bay, Sacramento, Reno) the text doesn't name.
 
     Raises:
@@ -428,9 +453,9 @@ def parse_flows(text: str) -> frozenset[str]:
             raise FlowError(f"Unknown flow '{name}'. Known: {known}.")
         named.add(name.upper())
     named |= {parents[flow] for flow in named if flow in parents}
-    for group, default in _FLOW_GROUPS:
-        if named.isdisjoint(group):
-            named.add(default)
+    for area in FLOW_AREAS.values():
+        if named.isdisjoint(area):
+            named |= current & area
     chosen = frozenset(named)
     if chosen not in VALID_FLOW_SETS:
         raise FlowError(
@@ -438,6 +463,21 @@ def parse_flows(text: str) -> frozenset[str]:
             "and are set one at a time, and SMF and RNO each take one flow."
         )
     return chosen
+
+
+def alternative_flows(chosen: AbstractSet[str], area: str) -> list[frozenset[str]]:
+    """List the flow sets that differ from a complete one only in one area's flows.
+
+    Args:
+        chosen: A complete flow set.
+        area: The area of ``FLOW_AREAS`` to vary.
+    """
+    kept = chosen - FLOW_AREAS[area]
+    return [
+        flows
+        for flows in VALID_FLOW_SETS
+        if flows != chosen and flows - FLOW_AREAS[area] == kept
+    ]
 
 
 def row_flow_names(row: Row, chosen: AbstractSet[str]) -> list[str]:
