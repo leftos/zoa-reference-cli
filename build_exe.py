@@ -88,7 +88,7 @@ def _run_pyinstaller(project_root: Path, binary_name: str) -> int:
         'if __name__ == "__main__":\n'
         "    multiprocessing.freeze_support()\n"
         "\n"
-        "    from zoa_ref.cli import main\n"
+        "    from zoa_ref.handover import main\n"
         "    main()\n"
     )
 
@@ -106,6 +106,8 @@ def _run_pyinstaller(project_root: Path, binary_name: str) -> int:
         # Pull in the full playwright package, including the node driver
         # files required for first-run Chromium install inside the frozen app.
         "--collect-all=playwright",
+        # The hand-over imports the command inside a function.
+        "--hidden-import=zoa_ref.cli",
         "--hidden-import=click",
         "--hidden-import=pypdf",
         "--hidden-import=pypdf._crypt_providers",

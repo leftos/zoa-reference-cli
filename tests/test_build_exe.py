@@ -50,6 +50,31 @@ def test_the_commit_file_holds_the_sha_and_one_line_feed(tmp_path: Path) -> None
     assert (tmp_path / "BUILD_COMMIT").read_bytes() == SHA.encode("ascii") + b"\n"
 
 
+def test_the_entry_script_hands_over_after_freeze_support(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, object] = {}
+
+    def record_run(
+        args: list[str], **kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        seen["args"] = args
+        seen["lines"] = Path(args[-1]).read_text().split("\n")
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(subprocess, "run", record_run)
+
+    assert build_exe._run_pyinstaller(tmp_path, "zoa-reference-cli") == 0
+    lines = [line.strip() for line in seen["lines"]]
+    imports = [line for line in lines if line.startswith(("import ", "from "))]
+    assert imports == [
+        "import multiprocessing",
+        "from zoa_ref.handover import main",
+    ]
+    assert lines.index("multiprocessing.freeze_support()") < lines.index(imports[1])
+    assert "--hidden-import=zoa_ref.cli" in seen["args"]
+
+
 def test_a_malformed_commit_stops_the_build_before_it_touches_anything(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

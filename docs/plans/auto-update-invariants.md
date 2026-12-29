@@ -1,6 +1,6 @@
 # Auto-update: what must always hold
 
-The rules every brief for [auto-update.md](./auto-update.md) is written from. They come from a read-only invariant pass over the hand-over and the download, which are a race and a security boundary. All of them are adopted. Function names in `handover.py` and `update.py` are proposals.
+The rules every brief for [auto-update.md](./auto-update.md) is written from. They come from a read-only invariant pass over the hand-over and the download, which are a race and a security boundary. All of them are adopted. Function names in `update.py` are proposals.
 
 The app can't update its own installed launcher, so invariants 1, 3, 7, 8, 10, 11 and 17 have to be right in the first version that ships.
 
@@ -50,15 +50,33 @@ Where this differs from [auto-update-measurements.md](./auto-update-measurements
 
 6. **Nothing in use is deleted.** Cleanup touches only pattern-named children of `versions/`, never a pointer target. On Windows it unlinks the exe first and stops on failure. On POSIX unlink succeeds under a running copy, so the child holds a shared `flock`. A folder rename is never a deletion step. Site: `update.collect_garbage`. Test: a session that outlives two updates still runs `uses FMG`.
 
-7. **The start signal is per launch, and losing it is safe.** The parent creates `run/<random>`. The child removes it after `from zoa_ref.cli import main` and before `main()`, and exits without running if it cannot. File present means no command code ran, so fallback is allowed. File gone means the exit code passes through, always. Sites: `handover.run_child`, `_zoa_entry.py`. Tests: remove a DLL after a good first start (must fall back); a command exiting 1 must run once.
+7. **The start signal is per launch, and losing it is safe.** The parent creates `run/<random>`. The child removes it after `from zoa_ref.cli import main` and before `main()`. It tries a few times, since another program may hold the file for a moment, and if it still cannot, it exits 76 without running.
 
-8. **An interruption is never "bad" and never rerun.** The parent records SIGINT with a handler. If the flag is set, the exit is 0xC000013A, or a signal killed the child, the code passes through. `SIG_IGN` is wrong: on POSIX the child inherits it and Python then leaves Ctrl+C ignored. Test: Ctrl+C during the child's imports.
+   File present means no command code ran, so fallback is allowed unless the run was interrupted (invariant 8). File gone means the exit code passes through, always, 76 included. Exit 76 with the file still there means nothing ran and the version is not to blame, so it falls back without a mark. 76 is part of the permanent protocol, like 75.
 
-9. **Bad marks outlive the folder.** A mark is an empty file `versions/bad/<commit>` created with `O_EXCL`, read by the launcher and by the updater before downloading. Only an explicit `zoa update` clears it. A 404, a rate-limit 403, a missing asset, a null digest or a mismatch means "no update", never "bad". Test: a broken release stays latest; N starts download once.
+   Sites: `handover._run_version`, `handover._run_as_child`. Tests: remove a DLL after a good first start (must fall back); a command exiting 1 must run once.
+
+8. **An interruption is never "bad" and never rerun.** The parent records SIGINT with a handler. On macOS and Linux it also records SIGTERM and SIGHUP and forwards them to the child, since they may reach the launcher alone. SIGINT is not forwarded: a terminal already sends it to both.
+
+   A run is interrupted when a signal was recorded, the exit is 0xC000013A, or SIGINT, SIGTERM, SIGHUP or SIGQUIT ended the child. With the start marker still there, it writes no mark and tries no other version, prints one line on stderr naming the version and how to get past it, and passes the code through.
+
+   Any other signal before the start marker is gone, such as a segfault or macOS killing a bad signature, means the version did not start. `SIG_IGN` is wrong: on POSIX the child inherits it and Python then leaves Ctrl+C ignored. Test: Ctrl+C during the child's imports.
+
+9. **Bad marks outlive the folder.** A mark is an empty file `versions/bad/<commit>` created with `O_EXCL`, read by the launcher and by the updater before downloading. Only an explicit `zoa update` clears it. A 404, a rate-limit 403, a missing asset, a null digest or a mismatch means "no update", never "bad".
+
+   A version earns a mark when, with its start marker still there and no interruption, it ends with any code but 76, or when the spawn fails on the file itself (not found, bad format, access denied). Any other spawn error falls back without a mark.
+
+   The mark is written only once something else has started: a later version removes its marker, and the mark is written while that version runs, or the installed command's import succeeds, and it is written before the command runs. If nothing starts, or a later version is interrupted before it starts, nothing is marked. A fault that stops everything, such as a full disk, is not the version's.
+
+   Test: a broken release stays latest; N starts download once.
 
 10. **No second hand-over.** None when the running exe is under `versions/` or `ZOA_REF_HANDOVER` is set; that variable carries the protocol version and installed commit. `freeze_support()` stays first. The child gets the user's environment minus PyInstaller's.
 
-11. **A restart is earned.** Honoured only when the marker is gone, the exit is 75 and the pointer names a different commit than the one just run. The session leaves through `interactive_mode`'s `finally` first. Test: `update` with nothing new ends, with no loop.
+    That environment is copied before the installed command can change it. The child also gets the name the user typed as its first argument, so usage errors and shell completion match, the null device for a stream that is missing or closed, and no window when the launcher has no console. The launcher flushes its own output first, and waits with SIGCHLD at its default, or the exit code is lost.
+
+11. **A restart is earned.** Exit 75 is honoured only from the installed command or from a version whose marker is gone, and only when the pointer's first version is startable, is not the commit just run (`made_for` for the installed command) and was not given up on in this launch. It is never honoured after a fault in the hand-over. The session leaves through `interactive_mode`'s `finally` first. Test: `update` with nothing new ends, with no loop.
+
+    A version that did not start and has no mark on disk is never tried again in that launch. A version with a mark is skipped by the mark; if `update` repairs it and clears the mark, it gets one more try, and a second failure ends its tries, so no command can loop.
 
 12. **Versions only move forward.** The pointer moves only to a commit that `compare` reports `ahead` of the running one. A rollback is a revert commit. The publish job refuses a SHA not ahead of the current release's target. Sites: `update.is_newer`, `release.yml:142`.
 
@@ -74,6 +92,18 @@ Where this differs from [auto-update-measurements.md](./auto-update-measurements
 
 The publish job keeps its 20-minute limit. A normal publish takes well under a minute, so only a hang reaches it, and a hang after the delete leaves no release with or without a limit. The limit lets the next publish repair it. The check in invariant 12 is still to be added to that job.
 
+## What the next steps must respect
+
+The launcher can't change later, so the download and update steps fit what it does.
+
+- `update` clears a mark last, just before it writes the pointer. A mark cleared within about 50 ms of the session's own start can be written again after it.
+- A restart repeats the original arguments, so only an interactive session exits 75, never a one-shot `zoa update`.
+- A restart goes only to the pointer's first version, never back to the installed copy.
+- `ZOA_REF_HANDOVER` carries the installed commit, and `_run_as_child` drops it: the updater saves it first.
+- The pointer allows exactly its three keys and one or two commits. Anything more needs another file.
+- Closing a terminal can deliver SIGHUP to the child twice.
+- Create `versions/` with mode 0755 or tighter: the launcher refuses a folder others can write, so a system with umask 002 would never hand over.
+
 ## What a kill leaves
 
 | Killed during | Left behind | Recovery |
@@ -87,11 +117,12 @@ The publish job keeps its 20-minute limit. A normal publish takes well under a m
 | Cleanup | old version without its exe | unstartable; next cleanup finishes |
 | Power cut after rename | possibly empty files | smoke start, then invariant 7; residual |
 | Launcher before spawn | an empty `run/` file | swept by age; safe, absence only means "started" |
-| Parent only | child shares the console with the shell | none; accepted |
-| Child before marker, Ctrl+C | marker present | invariant 8 |
-| Child before marker, Task Manager (exit 1) | marker present | false bad mark; costs one skipped commit |
-| Child after marker | nothing | code passes through |
-| Parent writing a bad mark | no mark | next start fails once more, then marks |
+| Launcher with a pending mark, before a later version has started | no mark | next start tries the bad version once more |
+| Parent only, by SIGKILL or Task Manager | child shares the console with the shell | none; accepted. SIGTERM and SIGHUP are forwarded (invariant 8) |
+| Child before marker, Ctrl+C | marker present | no mark, no fallback (invariant 8); the launcher removes the marker |
+| Child before marker, Task Manager (exit 1) | marker present | falls back; false bad mark once something else starts; costs one skipped commit |
+| Child after marker | nothing | code passes through, 76 included |
+| Parent writing a bad mark | no mark | next start fails once more, then marks once something else has started |
 
 ## Still to measure
 
@@ -101,9 +132,10 @@ The publish job keeps its 20-minute limit. A normal publish takes well under a m
 - Cost of the identity read and elevation check against the 70 ms.
 - Longest archive path plus prefix against the 260-character limit.
 - Pointer replace against a concurrent reader; staged rename under Defender.
-- Playwright removing a revision the installed copy still needs.
+- Playwright removing a revision the installed copy still needs: `playwright install --no-remove` keeps it.
 - Linux `LD_LIBRARY_PATH` reaching the child; macOS symlinks under `filter="data"`; certificate store in frozen builds off Windows.
-- Smart App Control at spawn; a missing-DLL dialog.
+- Smart App Control at spawn; a dialog for a missing or corrupt DLL that blocks the start.
+- The hand-over between frozen builds on macOS and Linux.
 - The uv trampoline passing 75 and codes above 2^31.
 
 Sources: [zipfile](https://docs.python.org/3/library/zipfile.html), [tarfile](https://docs.python.org/3/library/tarfile.html), [urllib.request](https://docs.python.org/3/library/urllib.request.html), [subprocess](https://docs.python.org/3/library/subprocess.html), [signal](https://docs.python.org/3/library/signal.html), [os](https://docs.python.org/3/library/os.html), [LockFileEx](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-lockfileex), [Playwright browsers](https://playwright.dev/docs/browsers), [PyInstaller pitfalls](https://www.pyinstaller.org/en/stable/common-issues-and-pitfalls.html), [GitHub REST best practices](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api).
