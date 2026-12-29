@@ -12,8 +12,8 @@ import http.client
 import io
 import logging
 import math
-import os
 import re
+import time
 import urllib.request
 import zipfile
 import zlib
@@ -23,18 +23,29 @@ from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from zoa_ref.cache import get_current_airac_cycle, CACHE_DIR, AIRAC_EPOCH, CYCLE_DAYS
+from zoa_ref.cache import (
+    get_current_airac_cycle,
+    write_whole,
+    CACHE_DIR,
+    AIRAC_EPOCH,
+    CYCLE_DAYS,
+)
 
 
 # NASR download settings
 NASR_BASE_URL = "https://nfdc.faa.gov/webContent/28DaySub/"
 NASR_TIMEOUT = 120  # seconds for download
+# How long a failed navaid load answers "no navaids" before it is tried again
+NAVAID_RETRY_SECONDS = 60
 
 # OAK VOR coordinates for distance sorting
 OAK_VOR_LAT = 37.7259
 OAK_VOR_LON = -122.2236
 
 logger = logging.getLogger(__name__)
+
+# The clock that times NAVAID_RETRY_SECONDS
+_monotonic = time.monotonic
 
 
 # --- Data Classes ---
@@ -146,22 +157,6 @@ def get_nasr_cache_path() -> Path:
     return CACHE_DIR / "nasr" / cycle_id
 
 
-def _write_whole(dest_file: Path, data: bytes) -> None:
-    """Write data to dest_file so that a cut file never takes its name."""
-    part_file = dest_file.with_name(f"{dest_file.name}.{os.getpid()}.part")
-    try:
-        part_file.write_bytes(data)
-        try:
-            os.replace(part_file, dest_file)
-        except PermissionError:
-            # Only a whole file takes this name, and Windows refuses to replace
-            # one that another process has open
-            if not dest_file.exists():
-                raise
-    finally:
-        part_file.unlink(missing_ok=True)
-
-
 def _download_nasr_file(url: str, dest_file: Path, quiet: bool = False) -> bool:
     """Download a single NASR zip file and extract its .txt file.
 
@@ -186,7 +181,7 @@ def _download_nasr_file(url: str, dest_file: Path, quiet: bool = False) -> bool:
             for name in zf.namelist():
                 if name.endswith(txt_name) or name == txt_name:
                     with zf.open(name) as src:
-                        _write_whole(dest_file, src.read())
+                        write_whole(dest_file, src.read())
                     return True
 
         if quiet:
@@ -207,6 +202,43 @@ def _download_nasr_file(url: str, dest_file: Path, quiet: bool = False) -> bool:
         else:
             print(f"Failed to download {url}: {e}")
         return False
+
+
+def _download_nasr_files(
+    cache_path: Path, cycle_date: str, file_stems: list[str], quiet: bool
+) -> bool:
+    """Download each file into the cache folder, stopping at the first failure.
+
+    Args:
+        cache_path: The cache folder of the current cycle
+        cycle_date: The cycle date of the download URL
+        file_stems: Files to download (e.g., ["NAV", "AWY"])
+        quiet: If True, suppress print output
+
+    Returns:
+        True if every file was downloaded, False otherwise
+    """
+    try:
+        cache_path.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        if quiet:
+            logger.warning("Failed to create %s: %s", cache_path, e)
+        else:
+            print(f"Failed to create {cache_path}: {e}")
+        return False
+
+    for file_stem in file_stems:
+        url = f"{NASR_BASE_URL}{cycle_date}/{file_stem}.zip"
+        dest_file = cache_path / f"{file_stem}.txt"
+
+        if not quiet:
+            print(f"Downloading NASR {file_stem} data...")
+        if not _download_nasr_file(url, dest_file, quiet):
+            return False
+        # A lookup that ran before this file existed kept an empty result
+        clear_nasr_cache()
+
+    return True
 
 
 def ensure_nasr_data(
@@ -240,18 +272,8 @@ def ensure_nasr_data(
     if not files_to_download:
         return cache_path
 
-    cache_path.mkdir(parents=True, exist_ok=True)
-
-    for file_stem in files_to_download:
-        url = f"{NASR_BASE_URL}{cycle_date}/{file_stem}.zip"
-        dest_file = cache_path / f"{file_stem}.txt"
-
-        if not quiet:
-            print(f"Downloading NASR {file_stem} data...")
-        if not _download_nasr_file(url, dest_file, quiet):
-            return None
-        # A lookup that ran before this file existed kept an empty result
-        clear_nasr_cache()
+    if not _download_nasr_files(cache_path, cycle_date, files_to_download, quiet):
+        return None
 
     if not quiet:
         print(f"NASR data cached to {cache_path}")
@@ -450,13 +472,47 @@ def _parse_nav1_record(line: str) -> NavaidInfo | None:
     )
 
 
-@lru_cache(maxsize=1)
+@dataclass
+class _NavaidFailure:
+    """When the last navaid load failed, None if it did not."""
+
+    at: float | None = None
+
+
+_navaid_failure = _NavaidFailure()
+
+
+def _failure_still_answers() -> bool:
+    """Whether the last failed load is recent and NAV.txt has not appeared since."""
+    failed_at = _navaid_failure.at
+    if failed_at is None or _monotonic() - failed_at >= NAVAID_RETRY_SECONDS:
+        return False
+    return not (get_nasr_cache_path() / "NAV.txt").exists()
+
+
 def _load_navaid_data() -> list[NavaidInfo]:
     """Load all navaids from NASR NAV.txt.
+
+    A load that gives no navaids has failed: it answers for NAVAID_RETRY_SECONDS,
+    or until NAV.txt is on disk, and is then tried again.
 
     Returns:
         List of NavaidInfo objects
     """
+    if _failure_still_answers():
+        return []
+    navaids = _read_navaid_data()
+    if navaids:
+        _navaid_failure.at = None
+    else:
+        _read_navaid_data.cache_clear()
+        _navaid_failure.at = _monotonic()
+    return navaids
+
+
+@lru_cache(maxsize=1)
+def _read_navaid_data() -> list[NavaidInfo]:
+    """Read the navaids of NAV.txt, downloading the file if it is missing."""
     cache_path = ensure_nasr_data(["NAV"], quiet=True)
     if not cache_path:
         return []
@@ -479,7 +535,6 @@ def _load_navaid_data() -> list[NavaidInfo]:
     return navaids
 
 
-@lru_cache(maxsize=1)
 def _build_navaid_indexes() -> tuple[
     dict[str, list[NavaidInfo]], dict[str, list[NavaidInfo]]
 ]:
@@ -489,6 +544,16 @@ def _build_navaid_indexes() -> tuple[
         Tuple of (ident_to_navaids, name_to_navaids) dictionaries.
         Each maps to a list because multiple navaids can share an ident or name.
     """
+    indexes = _index_navaids()
+    if not indexes[0]:
+        # Not kept: _load_navaid_data decides when a failed load is tried again
+        _index_navaids.cache_clear()
+    return indexes
+
+
+@lru_cache(maxsize=1)
+def _index_navaids() -> tuple[dict[str, list[NavaidInfo]], dict[str, list[NavaidInfo]]]:
+    """Index the loaded navaids by identifier and by name."""
     navaids = _load_navaid_data()
 
     ident_to_navaids: dict[str, list[NavaidInfo]] = {}
@@ -1083,7 +1148,8 @@ def load_airway_data() -> AirwayData:
 
 
 def clear_nasr_cache() -> None:
-    """Clear the LRU caches for NASR lookups."""
-    _load_navaid_data.cache_clear()
-    _build_navaid_indexes.cache_clear()
+    """Clear the LRU caches for NASR lookups, and forget a failed navaid load."""
+    _read_navaid_data.cache_clear()
+    _index_navaids.cache_clear()
+    _navaid_failure.at = None
     load_airway_data.cache_clear()

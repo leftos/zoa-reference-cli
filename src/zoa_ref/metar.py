@@ -1,9 +1,9 @@
 """METAR lookup from aviationweather.gov."""
 
+import http.client
 import json
 from dataclasses import dataclass
 from urllib.request import urlopen, Request
-from urllib.error import URLError
 
 METAR_API_URL = "https://aviationweather.gov/api/data/metar"
 
@@ -51,7 +51,7 @@ def fetch_metar(station: str) -> MetarInfo | None:
     try:
         with urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read())
-    except (URLError, json.JSONDecodeError, TimeoutError) as exc:
+    except (OSError, http.client.HTTPException, ValueError) as exc:
         raise RuntimeError(f"Failed to fetch METAR for {icao}: {exc}") from exc
 
     if not data:
@@ -90,7 +90,7 @@ def fetch_metars(stations: list[str]) -> list[MetarInfo]:
     try:
         with urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read())
-    except (URLError, json.JSONDecodeError, TimeoutError) as exc:
+    except (OSError, http.client.HTTPException, ValueError) as exc:
         raise RuntimeError(f"Failed to fetch METARs: {exc}") from exc
 
     if not data:

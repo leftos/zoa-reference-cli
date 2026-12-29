@@ -13,11 +13,12 @@ import io
 import re
 import urllib.request
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from zoa_ref.cache import get_current_airac_cycle, CACHE_DIR
+from zoa_ref.cache import get_current_airac_cycle, write_whole, CACHE_DIR
 
 
 CIFP_BASE_URL = "https://aeronav.faa.gov/Upload_313-d/cifp/"
@@ -402,14 +403,17 @@ def ensure_cifp_data() -> Path | None:
 
             # Extract to cache
             cached_path.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(cifp_filename) as src, open(cached_path, "wb") as dst:
-                dst.write(src.read())
+            with zf.open(cifp_filename) as src:
+                write_whole(cached_path, src.read())
 
             print(f"CIFP data cached to {cached_path}")
             return cached_path
 
     except zipfile.BadZipFile as e:
         print(f"Invalid zip file: {e}")
+        return None
+    except (OSError, EOFError, zlib.error) as e:
+        print(f"Failed to save CIFP data: {e}")
         return None
 
 

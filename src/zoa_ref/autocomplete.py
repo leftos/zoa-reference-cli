@@ -18,6 +18,7 @@ from .cache import cache_chart_list, get_cached_chart_list
 from .charts import ZOA_AIRPORTS, fetch_charts_from_api
 from .commands import CHART_TYPE_ALIASES, VALID_CHART_TYPES
 from .frequency import get_prefetch_airports
+from .nasr import get_nasr_cache_path
 from .navaids import get_all_identifiers
 from .procedures import CLASS_D_AIRPORTS
 
@@ -73,6 +74,11 @@ FACILITY_CODES = [
 ]
 
 
+def _has_nav_file() -> bool:
+    """Whether NAV.txt for the current cycle is on disk."""
+    return (get_nasr_cache_path() / "NAV.txt").exists()
+
+
 class ChartListCache:
     """Thread-safe cache for chart names with background prefetching.
 
@@ -120,6 +126,9 @@ class ChartListCache:
             try:
                 charts = fetch_charts_from_api(airport)
                 chart_names = [c.chart_name for c in charts]
+                if not chart_names:
+                    # The fetch failed; storing it would hide the charts all cycle
+                    continue
 
                 # Store in memory and disk cache
                 with self._lock:
@@ -189,15 +198,28 @@ class ZoaCompleter(Completer):
         self.chart_cache = chart_cache
         self.history = history
         self._navaids: list[str] | None = None
+        self._navaid_load_failed = False
 
     def _get_navaids(self) -> list[str]:
-        """Lazy-load navaid identifiers."""
-        if self._navaids is None:
-            try:
-                self._navaids = get_all_identifiers()
-            except Exception:
-                self._navaids = []
-        return self._navaids
+        """Lazy-load navaid identifiers.
+
+        Only a non-empty list is kept. After an empty or failed load, loads again
+        only while NAV.txt is on disk, so that a keystroke never waits on a second
+        download.
+        """
+        if self._navaids is not None:
+            return self._navaids
+        if self._navaid_load_failed and not _has_nav_file():
+            return []
+        try:
+            identifiers = get_all_identifiers()
+        except Exception:
+            identifiers = []
+        if identifiers:
+            self._navaids = identifiers
+        else:
+            self._navaid_load_failed = True
+        return identifiers
 
     def _get_history_completions(self, text: str) -> Iterator[Completion]:
         """Get completions from command history.

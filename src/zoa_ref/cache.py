@@ -23,6 +23,25 @@ AIRAC_EPOCH = date(2025, 1, 23)
 CYCLE_DAYS = 28
 
 
+# --- Writing Files ---
+
+
+def write_whole(dest_file: Path, data: bytes) -> None:
+    """Write data to dest_file so that a cut file never takes its name."""
+    part_file = dest_file.with_name(f"{dest_file.name}.{os.getpid()}.part")
+    try:
+        part_file.write_bytes(data)
+        try:
+            os.replace(part_file, dest_file)
+        except PermissionError:
+            # Only a whole file takes this name, and Windows refuses to replace
+            # one that another process has open
+            if not dest_file.exists():
+                raise
+    finally:
+        part_file.unlink(missing_ok=True)
+
+
 # --- AIRAC Cycle Calculation ---
 
 
@@ -156,7 +175,7 @@ def cache_chart_pdf(
     cache_path = get_chart_cache_path(airport, chart_name, airac)
     try:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_bytes(pdf_data)
+        write_whole(cache_path, pdf_data)
         return cache_path
     except OSError:
         return None
@@ -218,7 +237,7 @@ def cache_chart_pdf_by_url(pdf_url: str, pdf_data: bytes) -> Path | None:
 
     try:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_bytes(pdf_data)
+        write_whole(cache_path, pdf_data)
         return cache_path
     except OSError:
         return None
@@ -401,7 +420,7 @@ def cache_procedure_pdf(uuid: str, pdf_data: bytes, airac: str) -> Path | None:
     cache_path = get_procedure_pdf_cache_path(uuid, airac)
     try:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_bytes(pdf_data)
+        write_whole(cache_path, pdf_data)
         return cache_path
     except OSError:
         return None
@@ -690,7 +709,7 @@ def get_cached_chart_list(airport: str) -> list[str] | None:
         try:
             with open(cache_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                return data.get("charts", [])
+                return data.get("charts") or None
         except (OSError, json.JSONDecodeError):
             return None
     return None

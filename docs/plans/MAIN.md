@@ -12,13 +12,6 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 
   The mechanism is measured and chosen: a new version is unpacked beside the installed one, which starts it. Steps 1 (tested, uninterrupted releases that carry their commit) and 2 (the rules in [auto-update-invariants.md](./auto-update-invariants.md)) are done, step 1 on `feat/auto-update`. Step 3, the hand-over at start, is built and waits for one fix round: the `wip:` commit on `auto-update-step3`, with the review's findings and the decisions in `docs/plans/auto-update-step3-fixes.md` there.
 
-### Lookup bugs from users and the web Terminal comparison
-
-Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sample commands (inbox request 20261229-062007 from info-tool-web), and by a user's pull request. All were reproduced on `main` at 4bd7925.
-
-
-- [ ] **Handle a dropped or cut download everywhere.** `_download_nasr_file` in `src/zoa_ref/nasr.py` now does. The fetches in `src/zoa_ref/metar.py` and `src/zoa_ref/charts.py` still end in a traceback when the connection breaks while the body is read. `ensure_cifp_data` in `src/zoa_ref/cifp.py` and the PDF cache in `src/zoa_ref/cache.py` write straight to the final path, so a full disk leaves a cut file that later runs take as complete. `ZoaCompleter._get_navaids` in `src/zoa_ref/autocomplete.py` keeps an empty list after a failed load, so navaid completion stays empty for the session. Found while fixing the NASR download.
-
 ### NCT route lookup
 
 - [ ] **NCT entry and exit route lookup (`zoa xfer`, `zoa flow`).** `branch: feat/nct-xfer` (#2). Design in [nct-route-lookup.md](./nct-route-lookup.md): a reviewed data file from the NCT SOP and NCT-ZOA LOA, a terse typed lookup for use on position, a persistent flow setting and a reciprocal checker for errata.
