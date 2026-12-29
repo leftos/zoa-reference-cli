@@ -10,8 +10,35 @@ the ×10 inflated the result, so a FAF at 1,700 ft could render as FL170.
 
 from __future__ import annotations
 
+import pytest
+
 from tests.conftest import make_cifp_line
-from zoa_ref.cifp import parse_procedure_leg
+from zoa_ref.cifp import AltitudeRestriction, parse_procedure_leg
+
+
+@pytest.mark.parametrize(
+    ("description", "altitude1", "altitude2", "expected"),
+    [
+        ("+", 3000, None, "3000A"),
+        ("H", 3000, None, "3000A"),
+        ("J", 3000, None, "3000A"),
+        ("V", 3000, None, "3000A"),
+        ("-", 3000, None, "3000B"),
+        ("@", 3000, None, "3000"),
+        ("", 3000, None, "3000"),
+        ("I", 3000, None, "3000"),
+        ("X", 3000, None, "3000"),
+        ("G", 3000, None, "3000(GS)"),
+        ("B", 3000, 2000, "3000-2000"),
+        ("J", 18000, None, "FL180A"),
+        ("+", None, None, ""),
+        ("J", None, None, ""),
+        ("B", None, 2000, ""),
+    ],
+)
+def test_altitude_restriction_text(description, altitude1, altitude2, expected):
+    restriction = AltitudeRestriction(description, altitude1, altitude2)
+    assert str(restriction) == expected
 
 
 def test_at_altitude_1700_parses_as_1700_feet():

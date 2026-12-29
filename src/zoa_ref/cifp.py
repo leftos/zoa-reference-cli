@@ -154,41 +154,33 @@ class FixUsesResult:
 # --- Enhanced Data Classes with Altitude/Speed Restrictions ---
 
 
+_ALTITUDE_SUFFIXES = {"+": "A", "H": "A", "J": "A", "V": "A", "-": "B", "G": "(GS)"}
+"""Text appended to the first altitude, by description code. Other codes add none."""
+
+
+def _format_altitude(feet: int) -> str:
+    return f"FL{feet // 100}" if feet >= 18000 else f"{feet}"
+
+
 @dataclass
 class AltitudeRestriction:
     """Altitude restriction for a procedure leg."""
 
-    description: str  # "+", "-", "@", "B", "G", "H", "I", "J", "V", or ""
+    # "+" at or above; "-" at or below; "@" or "" at; "B" between altitude1 and altitude2;
+    # "G" glide slope altitude; "H" at or above (glide slope); "I" at (glide slope intercept);
+    # "J" at or above (glide slope intercept); "V" at or above (step-down fix);
+    # "X" at (step-down fix)
+    description: str
     altitude1: int | None  # First altitude in feet (or None if not specified)
     altitude2: int | None  # Second altitude in feet (for "B" - between)
 
     def __str__(self) -> str:
         if not self.altitude1:
             return ""
-        alt1_str = (
-            f"FL{self.altitude1 // 100}"
-            if self.altitude1 >= 18000
-            else f"{self.altitude1}"
-        )
+        alt1_str = _format_altitude(self.altitude1)
         if self.description == "B" and self.altitude2:
-            alt2_str = (
-                f"FL{self.altitude2 // 100}"
-                if self.altitude2 >= 18000
-                else f"{self.altitude2}"
-            )
-            return f"{alt1_str}-{alt2_str}"
-        elif self.description == "+":
-            return f"{alt1_str}A"  # At or above
-        elif self.description == "-":
-            return f"{alt1_str}B"  # At or below
-        elif self.description in ("@", ""):
-            return alt1_str  # At (mandatory)
-        elif self.description == "G":
-            return f"{alt1_str}(GS)"
-        elif self.description == "H":
-            return f"{alt1_str}A"  # At or above alt_1
-        else:
-            return alt1_str
+            return f"{alt1_str}-{_format_altitude(self.altitude2)}"
+        return alt1_str + _ALTITUDE_SUFFIXES.get(self.description, "")
 
 
 @dataclass

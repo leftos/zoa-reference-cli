@@ -23,7 +23,8 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
 
   In the same change, drop `load_airway_restrictions`, `load_airway_sequences` and the deprecated aliases in `mea.py`: nothing uses them.
 - [ ] **`zoa mea` shows every minimum and maximum altitude in the data (owner).** Asked for on 2026-12-28: MOCA and any other altitude the FAA gives for an airway, such as MCA, MRA, MAA and the GNSS and DME/DME/IRU MEAs. Design, layout and column positions in [mea-altitudes.md](./mea-altitudes.md); the owner chose to print everything, always. Starts once the SAFE fix lands, since both edit `src/zoa_ref/mea.py`.
-- [ ] **CIFP altitude codes J and V print as "at".** They mean at or above, so `cifp SFO ILS 28R` shows CEPIN as `3000` instead of `3000A`. `AltitudeRestriction.__str__` in `src/zoa_ref/cifp.py` handles only `H` that way. From info-tool-web's inbox request 20261229-064744.
+
+- [ ] **`zoa cifp SFO ILS 28R` never finds the approach.** `do_cifp_lookup` in `src/zoa_ref/commands.py` splits a name with a space into a transition and a procedure when only the second word has a digit, so `ILS` becomes the transition and `28R` the procedure. `RNAV 28R` and `CONCORD 2` fail the same way; `I28R` and `ILS28R` work. Found while testing the altitude codes.
 
 ### NCT route lookup
 
