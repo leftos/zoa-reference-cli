@@ -8,7 +8,7 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 
 ### Auto-update (owner)
 
-- [ ] **Add auto-update, opt-in.** `branch: feat/auto-update`. The owner asked for it on 2026-12-28. Design and rulings in [auto-update.md](./auto-update.md): one-shot commands say a new version exists, interactive mode downloads it quietly, and `update` switches at once.
+- [ ] **Add auto-update, opt-in.** `branch: feat/auto-update` (#4). The owner asked for it on 2026-12-28. Design and rulings in [auto-update.md](./auto-update.md): one-shot commands say a new version exists, interactive mode downloads it quietly, and `update` switches at once.
 
   The mechanism is measured and chosen: a new version is unpacked beside the installed one, which starts it. Steps 1 (tested, uninterrupted releases that carry their commit) and 2 (the rules in [auto-update-invariants.md](./auto-update-invariants.md)) are done, step 1 on `feat/auto-update`. Next is step 3, the hand-over at start.
 
@@ -16,8 +16,6 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 
 Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sample commands (inbox request 20261229-062007 from info-tool-web), and by a user's pull request. All were reproduced on `main` at 4bd7925.
 
-
-- [ ] **Say when a part of an airway is discontinued in `zoa mea`.** Column 106 of an `AWY1` record is `X` where the airway is discontinued after that point. `_parse_awy1_record` in `src/zoa_ref/nasr.py` ignores it, and 37 such records still carry an MEA (J70 at sequence 170, J501 at 110), so those legs print as if they could be flown. Found while planning the altitude listing.
 
 - [ ] **A dropped FAA download ends the command in a traceback.** `_download_nasr_file` in `src/zoa_ref/nasr.py` doesn't catch a connection that breaks while the body is read (`http.client.IncompleteRead`, `ConnectionResetError`), as `ensure_cifp_data` does. Found by review of the release workflow.
 
@@ -40,6 +38,7 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
 
 ## Backlog
 
+- [ ] **Upgrade Playwright so Linux users on Ubuntu 26.04 get a browser.** The locked Playwright 1.60.0 refuses to install Chromium there (`Playwright does not support chromium on ubuntu26.04-x64`), so every command that needs a browser fails. The CI is pinned to `ubuntu-24.04` in `.github/workflows/test.yml` and `release.yml` on `feat/auto-update` for the same reason; unpin it with the upgrade. The Mac builder needs the new Chromium installed, or its browser tests skip without a word. Found by the first CI run of PR #4.
 - [ ] **Replace `nest_asyncio` before Python 3.16.** `enable_nested_event_loops` in `src/zoa_ref/input.py` is the only caller of `nest_asyncio.apply()`, which calls `asyncio.get_event_loop_policy` (`nest_asyncio.py:40`, `:71`), slated for removal in 3.16.
 
   Interactive mode needs it: with Playwright's sync API running, `session.prompt` fails with `asyncio.run() cannot be called from a running event loop` without the patch. One way out is running the prompt on its own thread. Found when moving the call out of module import.
