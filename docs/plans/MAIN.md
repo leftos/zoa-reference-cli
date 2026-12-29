@@ -10,27 +10,25 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 
 - [ ] **Add auto-update, opt-in.** `branch: feat/auto-update` (#4). The owner asked for it on 2026-12-28. Design and rulings in [auto-update.md](./auto-update.md): one-shot commands say a new version exists, interactive mode downloads it quietly, and `update` switches at once.
 
-  The mechanism is measured and chosen: a new version is unpacked beside the installed one, which starts it. Steps 1 (tested, uninterrupted releases that carry their commit) and 2 (the rules in [auto-update-invariants.md](./auto-update-invariants.md)) are done, step 1 on `feat/auto-update`. Step 3, the hand-over at start, is built and waits for one fix round: the `wip:` commit on `auto-update-step3`, with the review's findings and the decisions in `docs/plans/auto-update-step3-fixes.md` there.
+  The mechanism is measured and chosen: a new version is unpacked beside the installed one, which starts it. Steps 1 (tested, uninterrupted releases that carry their commit), 2 (the rules in [auto-update-invariants.md](./auto-update-invariants.md)) and 3 (the hand-over at start) are on `feat/auto-update`, whose copy of the rules is the newer one.
+
+  Step 4, the check and download, is next. Its rules are invariants 4 to 6, 9, 12 to 14 and 16, and "What the next steps must respect" in the branch's copy of the rules.
+  - [ ] **Merge `main` into `feat/auto-update` before Step 4.** `main` has Playwright 1.66.1, so `test.yml` and `release.yml` on the branch go back from `ubuntu-24.04` to the latest Ubuntu. The `ksfo_cifp` fixture in its `tests/conftest.py` clears caches that `get_navaids` and `get_terminal_waypoints` no longer have: the cached part is now keyed by the file's path, so the clearing can go.
 
 ### NCT route lookup
 
 - [ ] **NCT entry and exit route lookup (`zoa xfer`, `zoa flow`).** `branch: feat/nct-xfer` (#2). Design in [nct-route-lookup.md](./nct-route-lookup.md): a reviewed data file from the NCT SOP and NCT-ZOA LOA, a terse typed lookup for use on position, a persistent flow setting and a reciprocal checker for errata.
 
-  The owner approved the design on 2026-11-08 and asked for all seven Steps, pausing for the data review. All seven are on `feat/nct-xfer` and ship with #2: the extractor, the reviewed data (rulings in `docs/plans/nct-data-rulings.md` on the branch), the core and reciprocal checker (errata in `docs/nct-errata.md`), `zoa xfer`, `zoa flow`, the symbols, combine chains and P-ACP lines, and the warning when a downloaded SOP or LOA is not the reviewed one.
+  The owner approved the design on 2026-11-08 and asked for all seven Steps, pausing for the data review. All seven are on `feat/nct-xfer` and ship with #2: the extractor, the reviewed data (rulings in `docs/nct-data-rulings.md` on the branch), the core and reciprocal checker (errata in `docs/nct-errata.md`), `zoa xfer`, `zoa flow`, the symbols, combine chains and P-ACP lines, and the warning when a downloaded SOP or LOA is not the reviewed one.
 
-  What is left is merging `origin/main` into the branch, which conflicts in `cli.py`, `commands.py`, `display.py` and the docs, and then the owner's own try of the branch: they asked on 2026-12-29 to try it before PR #2 merges.
+  The branch has `main` up to e89dfca merged in, so it needs one more merge before PR #2 (`cache.py`, `commands.py` and the docs changed since). Its design is in `docs/nct-route-lookup.md` there, and its suite passes. What is left is the owner's own try, asked for on 2026-12-29 and put off that day ("Not now"), and then the merge, which the owner confirms. The merge also takes this section out of the plan.
 
-  The answer rules for `zoa xfer`, owner rulings included, are under "Decisions" in [nct-route-lookup.md](./nct-route-lookup.md).
-
-  At the merge, the design's decisions move into a subsystem doc, `docs/nct-route-lookup.md`, and both plan files are archived. They stay in the plan until then, since the feature isn't on `main`. The owner confirms the merge.
-  - [ ] **At the merge, add the NCT route lookup to `docs/ARCHITECTURE.md`'s Task Index.** Five runs (about $28) read 15 to 21 files before editing because no entry document names `tools/extract_nct_routes.py` or `src/zoa_ref/nct_routes.py`; one row for the extractor and one for the lookup and checker, pointing at `docs/nct-route-lookup.md`. friction d2 zoa-reference-cli (harness retro 2026-11-15).
-  - [x] **Warn when reciprocal rows spell the same item differently.** Landed on `feat/nct-xfer`, ships with #2.
-  - [x] **polish: hint at quoting a multi-word target.** Landed on `feat/nct-xfer`, ships with #2.
-  - [x] **polish: limit `Monterey Runway 10` to MRY.** Landed on `feat/nct-xfer`, ships with #2.
-  - [x] **Refuse a reference table with a ruled row below its end.** Landed on `feat/nct-xfer`, ships with #2.
+  Try it with `uv run --project X:\dev\zoa-reference-cli.wt\feat-nct-xfer zoa xfer morgan SFO J`.
+  - [ ] **Owner question: should `zoa xfer` print the general rules?** The data carries SOP §1-13 and §1-15 and LOA §2 (what RV and Direct mean, who has control for turns and descent), and the design said an answer must apply them. No answer prints them today.
 
 ## Backlog
 
+- [ ] **Fail a browser test on the builder when its Chromium is missing.** The 12 tests in `tests/test_routes_scrape.py`, and those beside the prompt, skip without a word, so a run there can pass with them unrun. Skip only on a developer's own machine. Suggested by gate (GATE-1412).
 - [ ] **Replace `nest_asyncio` before Python 3.16.** `enable_nested_event_loops` in `src/zoa_ref/input.py` is the only caller of `nest_asyncio.apply()`, which calls `asyncio.get_event_loop_policy` (`nest_asyncio.py:40`, `:71`), slated for removal in 3.16.
 
   Interactive mode needs it: with Playwright's sync API running, `session.prompt` fails with `asyncio.run() cannot be called from a running event loop` without the patch. One way out is running the prompt on its own thread. Found when moving the call out of module import.
