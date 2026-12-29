@@ -2,12 +2,14 @@
 
 import re
 import webbrowser
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from collections.abc import Set as AbstractSet
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 import click
+from playwright.sync_api import Page
 
 from . import config, flow_setting
 from .atis import ATIS_AIRPORTS, fetch_all_atis, fetch_atis
@@ -98,6 +100,16 @@ from .procedures import (
 )
 from .routes import open_routes_browser, search_routes
 from .scratchpads import get_scratchpads, list_facilities
+
+
+@contextmanager
+def _open_page(session: BrowserSession) -> Iterator[Page]:
+    """Open a page on the session, and close it on every exit."""
+    page = session.new_page()
+    try:
+        yield page
+    finally:
+        page.close()
 
 
 def prompt_procedure_choice(matches: list[ProcedureMatch]) -> ProcedureInfo | None:
@@ -387,10 +399,8 @@ def list_procedures(
         session = headless_session
 
     try:
-        page = session.new_page()
-        by_category = list_all_procedures(page, use_cache=not no_cache)
-        if headless_session is not None:
-            page.close()
+        with _open_page(session) as page:
+            by_category = list_all_procedures(page, use_cache=not no_cache)
     finally:
         if own_session:
             session.stop()
@@ -488,10 +498,8 @@ def handle_sop_command(
         session = headless_session
 
     try:
-        page = session.new_page()
-        procedures = fetch_procedures_list(page, use_cache=not no_cache)
-        if headless_session is not None:
-            page.close()
+        with _open_page(session) as page:
+            procedures = fetch_procedures_list(page, use_cache=not no_cache)
     finally:
         if own_session:
             session.stop()
@@ -648,9 +656,8 @@ def do_icao_lookup(
                 click.echo(f"Failed to retrieve {search_label} codes.", err=True)
         elif headless_session is not None:
             # Use provided headless session
-            page = headless_session.new_page()
-            result = search_func(page, query, use_cache=not no_cache)
-            page.close()
+            with _open_page(headless_session) as page:
+                result = search_func(page, query, use_cache=not no_cache)
             if result:
                 display_func(result)
             else:
@@ -735,9 +742,8 @@ def do_route_lookup(
                     click.echo("Failed to retrieve routes.", err=True)
         else:
             assert headless_session is not None
-            page = headless_session.new_page()
-            result = search_routes(page, departure, arrival)
-            page.close()
+            with _open_page(headless_session) as page:
+                result = search_routes(page, departure, arrival)
             if result:
                 display_routes(
                     result,
@@ -756,10 +762,12 @@ def do_atis_lookup(
     """Shared ATIS lookup.
 
     Args:
-        airport: Airport code (or None if show_all is True)
+        airport: Airport code, or "all" in any case for all airports (may be None
+            if show_all is True)
         show_all: If True, fetch ATIS for all airports
         headless_session: Shared headless session (interactive mode)
     """
+    show_all = show_all or (airport or "").upper() == "ALL"
     if not airport and not show_all:
         click.echo(f"Available airports: {', '.join(ATIS_AIRPORTS)}")
         click.echo("Error: Please specify an airport or use --all/-a", err=True)
@@ -775,30 +783,26 @@ def do_atis_lookup(
         session = headless_session
 
     try:
-        page = session.new_page()
+        with _open_page(session) as page:
+            if show_all:
+                result = fetch_all_atis(page)
+                if result and result.atis_list:
+                    display_atis(result.atis_list)
+                else:
+                    click.echo("Failed to retrieve ATIS.", err=True)
+            elif airport:
+                airport = airport.upper()
+                record_airport(airport)
+                if airport not in ATIS_AIRPORTS:
+                    click.echo(f"Warning: {airport} is not a known ATIS airport")
+                    click.echo(f"Available airports: {', '.join(ATIS_AIRPORTS)}")
+                    return
 
-        if show_all:
-            result = fetch_all_atis(page)
-            if result and result.atis_list:
-                display_atis(result.atis_list)
-            else:
-                click.echo("Failed to retrieve ATIS.", err=True)
-        elif airport:
-            airport = airport.upper()
-            record_airport(airport)
-            if airport not in ATIS_AIRPORTS:
-                click.echo(f"Warning: {airport} is not a known ATIS airport")
-                click.echo(f"Available airports: {', '.join(ATIS_AIRPORTS)}")
-                return
-
-            atis_info = fetch_atis(page, airport)
-            if atis_info:
-                display_atis([atis_info])
-            else:
-                click.echo(f"Failed to retrieve ATIS for {airport}.", err=True)
-
-        if headless_session is not None:
-            page.close()
+                atis_info = fetch_atis(page, airport)
+                if atis_info:
+                    display_atis([atis_info])
+                else:
+                    click.echo(f"Failed to retrieve ATIS for {airport}.", err=True)
     finally:
         if own_session:
             session.stop()
@@ -1161,9 +1165,8 @@ def do_position_lookup(
                     click.echo("Failed to retrieve positions.", err=True)
         else:
             assert headless_session is not None
-            page = headless_session.new_page()
-            result = search_positions(page, query, use_cache=not no_cache)
-            page.close()
+            with _open_page(headless_session) as page:
+                result = search_positions(page, query, use_cache=not no_cache)
             if result:
                 display_positions(result)
             else:
@@ -1198,9 +1201,8 @@ def do_scratchpad_lookup(
                     click.echo("Failed to retrieve facilities list.", err=True)
         else:
             assert headless_session is not None
-            page = headless_session.new_page()
-            facilities = list_facilities(page, use_cache=not no_cache)
-            page.close()
+            with _open_page(headless_session) as page:
+                facilities = list_facilities(page, use_cache=not no_cache)
             if facilities:
                 display_scratchpad_facilities(facilities)
             else:
@@ -1226,9 +1228,8 @@ def do_scratchpad_lookup(
                 click.echo("Failed to retrieve scratchpads.", err=True)
     else:
         assert headless_session is not None
-        page = headless_session.new_page()
-        result = get_scratchpads(page, facility, use_cache=not no_cache)
-        page.close()
+        with _open_page(headless_session) as page:
+            result = get_scratchpads(page, facility, use_cache=not no_cache)
         if result:
             display_scratchpads(result)
         else:
@@ -1931,12 +1932,40 @@ def do_uses_lookup(
     display_fix_uses(result)
 
 
+def _split_procedure_name(airport: str, typed: str) -> tuple[str, str | None]:
+    """Split a typed name into the procedure name and the transition, if any.
+
+    A dotted name is always split. A name with spaces is split only when it is
+    neither an approach name nor the name of a procedure as a whole. The part
+    with a digit is the procedure, since procedure names have a number suffix
+    (BDEGA4) and transitions don't (LEGGS).
+    """
+    from .cifp import find_matching_procedures, is_approach_name
+
+    if "." in typed:
+        first, second = typed.split(".", 1)
+        return (second, first) if re.search(r"\d", second) else (first, second)
+    if (
+        " " not in typed
+        or is_approach_name(typed)
+        or find_matching_procedures(airport, typed)
+    ):
+        return typed, None
+
+    first, second = typed.split(" ", 1)
+    first_numbered = re.search(r"\d", first) is not None
+    if first_numbered == (re.search(r"\d", second) is not None):
+        return typed, None
+    return (first, second) if first_numbered else (second, first)
+
+
 def do_cifp_lookup(airport: str, procedure_name: str) -> None:
     """Look up procedure details from CIFP data.
 
     Displays waypoints with altitude and speed restrictions for a given
     SID, STAR, or approach procedure. Uses fuzzy matching if exact match
-    not found.
+    not found. An approach name that means no approach is reported as not found,
+    without guesses.
 
     Supports dot notation for transition selection:
       - leggs.bdega4 -> Show only LEGGS transition of BDEGA4
@@ -1949,6 +1978,7 @@ def do_cifp_lookup(airport: str, procedure_name: str) -> None:
     from .cifp import (
         find_matching_procedures,
         get_procedure_detail,
+        is_approach_name,
         list_all_procedures,
     )
     from .display import display_procedure_detail
@@ -1956,36 +1986,7 @@ def do_cifp_lookup(airport: str, procedure_name: str) -> None:
 
     record_airport(airport)
 
-    # Parse dot notation for transition selection
-    # Procedure names have a number suffix (BDEGA4, CNDEL5), transitions don't (LEGGS, SUSEY)
-    # STARs: LEGGS.BDEGA4 (transition.procedure)
-    # SIDs: CNDEL5.SUSEY (procedure.transition)
-    transition: str | None = None
-
-    import re
-
-    if "." in procedure_name:
-        parts = procedure_name.split(".", 1)
-        # The part with a digit is the procedure name
-        if re.search(r"\d", parts[1]):
-            # Second part has digit -> STAR format: transition.procedure
-            transition = parts[0]
-            procedure_name = parts[1]
-        else:
-            # First part has digit -> SID format: procedure.transition
-            procedure_name = parts[0]
-            transition = parts[1]
-    elif " " in procedure_name:
-        parts = procedure_name.split(" ", 1)
-        # Same logic: the part with a digit is the procedure name
-        if re.search(r"\d", parts[0]) and not re.search(r"\d", parts[1]):
-            # First part has digit, second doesn't -> SID: procedure transition
-            procedure_name = parts[0]
-            transition = parts[1]
-        elif re.search(r"\d", parts[1]) and not re.search(r"\d", parts[0]):
-            # Second part has digit, first doesn't -> STAR: transition procedure
-            transition = parts[0]
-            procedure_name = parts[1]
+    procedure_name, transition = _split_procedure_name(airport, procedure_name)
 
     click.echo(f"Looking up procedure: {airport} {procedure_name}...")
 
@@ -2006,8 +2007,9 @@ def do_cifp_lookup(airport: str, procedure_name: str) -> None:
     lookup_name = matching[0] if len(matching) == 1 else procedure_name
     result = get_procedure_detail(airport, lookup_name, transition)
 
-    # If not found, try fuzzy matching
-    if result is None:
+    # If not found, try fuzzy matching. Not for an approach name, where a close
+    # spelling is a different approach or runway
+    if result is None and not is_approach_name(procedure_name):
         all_procedures = list_all_procedures(airport)
         if all_procedures:
             best_match, matches = fuzzy_match(procedure_name, all_procedures)
@@ -2069,8 +2071,7 @@ def do_vatsim_radar(airports: list[str] | None, zoom: int | None) -> None:
     resolved: list[str] = []
     for apt in airports:
         apt_upper = apt.upper().strip()
-        # Try airport reference points first (avoids partial navaid matches
-        # e.g. "RNO" matching "TURNO" navaid instead of Reno airport)
+        # Airports first, so a code shared by an airport and a VOR centers on the airport.
         coords: WaypointInfo | None = None
         for key in (apt_upper, f"K{apt_upper}", apt_upper.lstrip("K")):
             if key in airport_refs:

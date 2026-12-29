@@ -13,6 +13,11 @@ Terms the docs and plans use in a project-specific or uncommon sense.
 - **FDIO**: in an NCT exit route, an altitude appropriate for direction of flight that keeps the aircraft in the receiving sector's airspace (SOP §1-13).
 - **Flow**: the active runway configuration that selects which tables apply, such as SFOW, SFOE, OAKE, SJCE, SMFS, SMFN, RNOS or RNON (SOP §1-6).
 - **LOA**: Letter of Agreement, the document that sets procedures between two facilities, such as NCT and ZOA.
+- **MAA**: maximum authorized altitude, the highest altitude usable on an airway segment.
+- **MCA**: minimum crossing altitude, the lowest altitude for crossing a fix in the direction of a higher MEA.
+- **MEA**: minimum en route altitude, the lowest altitude on an airway segment that clears terrain and keeps navigation signals.
+- **MOCA**: minimum obstruction clearance altitude, which clears terrain but keeps signals only near the navaid.
+- **MRA**: minimum reception altitude, the lowest altitude at which a fix can be identified.
 - **NCT**: Northern California TRACON.
 - **P-ACP**: Pre-Arranged Coordination Procedure, which lets one controller's aircraft enter another's airspace without coordinating each one (SOP §1-18).
 - **Reciprocal**: the entry row in the receiving sector's table for a handoff that the sending sector's table lists as an exit row, or the other way round.

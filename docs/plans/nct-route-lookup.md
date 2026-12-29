@@ -21,6 +21,11 @@ New NCT controllers struggle to find the right entry and exit route. The answer 
 - **Staleness: warn.** When a downloaded PDF no longer matches the stamped source, the lookup warns and keeps answering from the reviewed data.
 - **Conflicts: show both, and check.** Where an exit row and its reciprocal entry row disagree, the lookup prints both versions with a warning. A reciprocal checker compares all such pairs and produces an errata list for the facility.
 - **Flow: a persistent setting.** A `flow` command stores the active flows and injects them into later lookups, and `--flow` overrides per call. When a flow is not set, the lookup warns and assumes SFOW, SMFS and RNOS. Every answer prints the flow it used.
+- **Areas not named keep their stored flow (owner).** The Bay, Sacramento and Reno are set separately: `zoa flow SFOE` leaves a stored SMFN alone, and so does `--flow SJCE` on one lookup. An area nobody set takes its default at each lookup, and the default is never stored.
+
+  Naming any Bay flow replaces the whole Bay choice, so `zoa flow SFOW` turns OAKE and SJCE off, and `zoa flow OAKE` beside a stored SJCE gives SFOW and OAKE.
+- **An assumed flow is named when it could change the answer (owner).** Only the areas a command names are stored. A lookup assumes the default for an area nobody set, and says so only if that area's other flow would give a different answer, such as "Sacramento flow not set: assuming SMFS." With nothing set at all, it always says that all three are assumed.
+- **An old setting is used, and says how old it is (owner).** When a lookup uses a stored flow set more than 12 hours ago, it answers as usual and adds "Flows were set 2 days ago. Change them with: zoa flow".
 - **Flow combinations: OAKE and SJCE need SFOW.** OAK and SJC can run east only while SFO runs west, so `zoa flow` accepts OAKE and SJCE, alone or together, only beside SFOW, and refuses them beside SFOE. The SOP §1-6 plans "SFOE / SJCW" and "SFOE / OAKW" are not settable flows: OAK and SJC can't run west while SFO runs east. OAKE and SJCE are refused beside SFO10 and SFO19 too, since those are SFOE.
 - **Specific flows: SFO10 and SFO19 under SFOE, OAKE and SJCE under SFOW.** Each specific flow is a subset of its parent and implies it, so `zoa flow OAKE` also sets SFOW. SFO10 and SFO19 are set one at a time.
 
@@ -28,10 +33,13 @@ New NCT controllers struggle to find the right entry and exit route. The answer 
 
   SFO10 and SFO19 replace only row by row, never a whole table: Grove's SFO10 section (SOP p98) holds a few rows and has no counterpart for most of Grove's SFOE rows, which keep answering.
 
+  A complex and its airports narrow by what was asked. Grove's HWD departures print `San Jose CX` under SFOW and `SJC` under SJCE, so under SFOW+SJCE, asking for SJC gives only the SJCE row, and asking for PAO or NUQ still gives the complex row, since the SJCE row says nothing about them. Asking for the complex itself prints both.
+
 - **Tables are overrides, not exhaustive.** Every table, for every flow, lists only what needs overriding where "en route, any altitude" doesn't work. So a gap means no specific instructions, and nothing falls back to another flow's table. When no row applies, the answer says so: hand off en route at any altitude.
 
   Under plain SFOE, which doesn't say which runway, SFOE, SFO10 and SFO19 rows all apply and an answer names each row's flow. Under plain SFOW, OAKE and SJCE rows don't apply, since SFOW alone means OAK and SJC run west.
-- **Combined sectors: show the chain.** The answer names the SOP's receiving sector, its handoff symbol and its "combines to" chain, such as "Licke (combines to Toga, then Morgan)". Naming who is actually online waits for the VATSIM feed.
+- **Combined sectors: show the chain on its own line (owner).** A row names the SOP's receiving sector and its handoff symbol, `Licke 1L (SJCE), 2,000, ...`. Below the rows, each receiving sector that combines to another gets one line, once: `Licke combines to Toga, then Morgan`. A sector at the end of its chain gets none. Naming who is actually online waits for the VATSIM feed.
+- **P-ACP lines: a count, read on request (owner).** An answer closes with `P-ACP: 3 may apply, add --pacp to read them`, and `--pacp` prints them, from both the giving and the receiving sector. Picking lines by the names they mention also catches rules that don't apply: over 973 lookups the match gave 2 lines at the median and 24 at most, too many to print unasked.
 - **No LLM answers.** A confidently wrong altitude is worse than a slow search, so every answer is a real row with its section and page.
 
 ## Extraction findings
@@ -106,7 +114,7 @@ Follows the five-registry rule in `docs/ARCHITECTURE.md` (Integration Footguns):
 6. Combine chain and P-ACP lines in the output.
 7. Stale-source warning.
 
-Steps 1, 2 and 3 landed on `feat/nct-xfer` (draft PR #2). Each later step lands there as one commit, reviewed by a read-only `oracle` first. The owner's data rulings are in `docs/plans/nct-data-rulings.md` on that branch.
+All seven steps landed on `feat/nct-xfer` (draft PR #2). Each later step lands there as one commit, reviewed by a read-only `oracle` first. The owner's data rulings are in `docs/plans/nct-data-rulings.md` on that branch.
 
 Decisions for the remaining steps (orchestrator's, open to the owner):
 
@@ -114,6 +122,16 @@ Decisions for the remaining steps (orchestrator's, open to the owner):
 - **Valid flow sets are enumerated.** A Bay choice (SFOW, SFOW+OAKE, SFOW+SJCE, SFOW+OAKE+SJCE, SFOE, SFO10, SFO19) times SMFS or SMFN times RNOS or RNON. Two rows are reciprocal candidates only if some valid set makes both apply, and `zoa flow` accepts only what expands to a valid set.
 - **Errata output.** `docs/nct-errata.md`, generated by the checker, with one mismatch per pair (both cells, both pages), rows with no reciprocal, and the hand-found items from an input file, `tools/nct_errata_known.md`. Generated output with heavy noise gets its text comparison tightened, not its list hand-pruned.
 - **A lookup matches any token inside an item,** so `SHOEY` finds `BSR or SHOEY V27 HADLY SAU`, and a destination also matches rows naming its complex or a phrase such as `Landing NCT`.
+- **Catch-all rows answer only when nothing else does (owner).** An `All others` or bare `All` row in a SOP exit table answers a destination only if no other row of that table names it, so `zoa xfer woodside SFO` prints Woodside's `All Others` row to Sutro. An entry catch-all answers exactly when its sender's own exit table has no other row naming the target, so `--entry` and the exit lookup always agree. The unit is the item and class, so with no class asked a catch-all answers for the classes no named row covers. LOA rows are never catch-alls.
+- **Airport-filed LOA departures answer sector lookups (owner).** The LOA files some departures to ZOA by airport rather than by NCT sector. A sector lookup prints such a row when none of the sector's own named rows answers the target and the row's destination or route names it, and the line opens with the airport: `SFO to Area South (Sectors 10 & 11), ...`. A catch-all doesn't count as answering. A target that is the row's own departure airport doesn't count as named, so `SJC DP` on an SJC row stays out of an SJC lookup.
+- **One line per row (owner).** An answer is the design's comma-separated line: receiver, altitude, info, then qualifiers and restrictions when present, then source. The class list leads the line only when no class was asked for, and a flow-tagged row names its flow beside the receiver. A `Flows:` line closes every answer.
+
+  A row matched by a word inside a longer destination prints that destination after the receiver, so a controller can see why there are two rows: `Licke (SJCE), VFR SJC Arrivals, At or above 2,500, RV Tesla Plant, SOP §5-7 p91`. Lines for an exact match, or a match through a complex, don't print it. A row matched by its qualifier or departure airport prints its destinations the same way, so each line says what it answers.
+- **What the chain and the symbol cover (Step 6).** Only a receiving NCT sector gets them. An `--entry` answer names senders, and LOA rows into ZOA name ZOA areas, so neither changes. The chain is the SOP's, printed whole even when it passes through the sector asking.
+- **Which P-ACP lines count (Step 6).** Those of a row's giving or receiving sector, under the active flows, whose text names the other sector, the target, or one of the row's destinations or route items as whole words. An airport-filed row, which names no sender, brings the lines of the sector asked about.
+
+  A target or item also counts without a leading `RV` or a trailing `STAR`, `DP` or `SID`, and as the complexes it stands for, so `APC` and `Wine Country` find `Napa CX`. An `All` or `All others` item is no search term. An item of several fixes is searched whole. A line counts once however many rows it matches. Under SFOW with OAKE or SJCE, the SFOW lines count too: hiding a restriction is worse than one line too many. `--pacp` prints each as `P-ACP Grove (SFOW) i: <text> SOP §5-7 p92`, before the `Flows:` line. A flow that changes the count or the lines changes the answer, so it triggers the assumed-flow notice.
+- **What stale means (Step 7).** `source` gains the SHA-256 of each reviewed PDF, stamped by `tools/apply_nct_review.py`. `xfer` compares it with the newest copy `zoa sop` has already downloaded and warns on stderr when they differ. It never downloads or parses a PDF, and says nothing when there is no copy. A revision in the middle of an AIRAC cycle goes unseen until the next cycle's download.
 - **Step 4 proves both install routes.** A real `build_exe.py` run with the `--add-data` argument, then `zoa xfer` from the frozen build, as well as the wheel. `build_exe.py` passes a literal `:` separator, which is unproven with a Windows drive path until that run.
 
 ## Known conflicts

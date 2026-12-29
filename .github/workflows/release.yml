@@ -110,7 +110,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Latest build ($(date -u +%Y-%m-%d))" \
-            --notes "Rolling build from commit \`${GITHUB_SHA:0:7}\`. Download the archive for your platform and extract — no Python or Playwright setup required. Chromium is downloaded on first run (~150 MB, one-time) into \`~/.zoa-ref/browsers\`.
+            --notes "Rolling build from commit \`${GITHUB_SHA:0:7}\`. Download the archive for your platform and extract — no Python or Playwright setup required. Chromium is downloaded when a command first needs a browser (~150 MB, one-time) into \`~/.zoa-ref/browsers\`.
 
           **macOS users:** the binary is unsigned. First run needs either \`xattr -d com.apple.quarantine ./zoa-reference-cli\` or right-click → Open to bypass Gatekeeper." \
             --prerelease \

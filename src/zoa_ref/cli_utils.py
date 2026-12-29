@@ -503,9 +503,12 @@ See 'approaches --help' for full documentation.
     "mea": """
 mea - Check MEA (Minimum Enroute Altitude) for a route
 
-Analyzes a route string to find all airways used and looks up
-MEA/MOCA restrictions for each segment. Optionally checks if
-a specified altitude meets the MEA requirements.
+Finds the airways in a route and lists the MEA of each segment, with
+every other altitude the FAA gives: the MOCA, crossing (MCA), reception
+(MRA) and maximum authorized (MAA) altitudes, and the GNSS and
+DME/DME/IRU MEAs. With an altitude, it checks whether that altitude is
+high enough. Only the MEA decides SAFE; a crossing altitude above yours
+gets its own warning.
 
 Airways are automatically detected by pattern (V##, J##, T##, Q##).
 Entry and exit points are determined from adjacent fixes.
@@ -1087,9 +1090,11 @@ class ImplicitChartGroup(click.Group):
 
 
 def set_console_title(title: str) -> None:
-    """Set the console window title using ANSI escape codes."""
+    """Set the console window title using ANSI escape codes, on a terminal only."""
     import sys
 
+    if not sys.stdout.isatty():
+        return
     sys.stdout.write(f"\033]0;{title}\007")
     sys.stdout.flush()
 
@@ -1103,8 +1108,11 @@ def reset_terminal_state() -> None:
     sticky at the terminal level, so every focus change afterwards injects
     "\\e[O" / "\\e[I" into stdin and surfaces as literal "[O" at the prompt.
     Sending the disable code here clears that leftover state for the session.
+    Output that isn't a terminal gets nothing.
     """
     import sys
 
+    if not sys.stdout.isatty():
+        return
     sys.stdout.write("\033[?1004l")
     sys.stdout.flush()

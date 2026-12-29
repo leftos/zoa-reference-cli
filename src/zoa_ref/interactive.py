@@ -53,6 +53,7 @@ from .input import (
     NoDuplicatesFileHistory,
     HISTORY_FILE,
 )
+from .playwright_bootstrap import ensure_chromium_installed
 
 
 def _refuse_unknown_options(parsed: ParsedArgs) -> bool:
@@ -161,17 +162,11 @@ def _handle_atis_interactive(args: str, ctx: InteractiveContext) -> None:
         print_command_help("atis", main)
         return
 
-    # "atis all" or "atis -a" means show all
-    show_all = parsed.flags.get("all", False)
-    if parsed.positional and parsed.positional[0].upper() == "ALL":
-        show_all = True
-        parsed.positional.pop(0)
-
     airport = parsed.positional[0] if parsed.positional else None
 
     do_atis_lookup(
         airport,
-        show_all=show_all,
+        show_all=parsed.flags.get("all", False),
         headless_session=ctx.headless_session,
     )
 
@@ -728,6 +723,9 @@ def _start_interactive(use_playwright: bool):
         chart_cache = ChartListCache()
         chart_cache.prefetch_airports()  # Uses major airports + user's top 10
         step.outcome = "running in background"
+
+    # Before the step, so a download's progress doesn't print inside its line
+    ensure_chromium_installed()
 
     with StartupStep("Launching headless browser"):
         headless_session = BrowserSession(headless=True)

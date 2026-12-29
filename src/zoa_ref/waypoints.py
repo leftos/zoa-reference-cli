@@ -6,11 +6,13 @@ This module provides a unified interface to look up coordinates for:
 - Fixes/waypoints from CIFP EA (enroute waypoint) records
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
+from operator import attrgetter
 
 from zoa_ref.cifp import ensure_cifp_data
-from zoa_ref.navaids import search_navaids, _haversine_distance
+from zoa_ref.navaids import NavaidInfo, search_navaids, _haversine_distance
 
 
 @dataclass
@@ -290,14 +292,31 @@ def _load_airport_references() -> dict[str, tuple[float, float]]:
     return airports
 
 
+def _exact_navaid(
+    query: str, field: Callable[[NavaidInfo], str]
+) -> WaypointInfo | None:
+    """Return the navaid nearest OAK VOR whose field equals the upper-case query."""
+    for navaid in search_navaids(query).results:
+        if field(navaid).upper() == query:
+            return WaypointInfo(
+                ident=navaid.ident,
+                name=navaid.name,
+                latitude=navaid.latitude,
+                longitude=navaid.longitude,
+                point_type="NAVAID",
+            )
+    return None
+
+
 def get_point_coordinates(ident: str) -> WaypointInfo | None:
     """Look up coordinates for a fix, airport, or navaid.
 
     Search order:
-    1. Navaids (from NASR NAV.txt)
+    1. Navaid identifiers (from NASR NAV.txt)
     2. Airports (from CIFP PA records)
     3. Terminal waypoints (from CIFP PC records)
     4. Enroute waypoints (from CIFP EA records)
+    5. Navaid names, matched whole
 
     Args:
         ident: The identifier to look up (e.g., "TUDOR", "KSMF", "FMG")
@@ -308,16 +327,9 @@ def get_point_coordinates(ident: str) -> WaypointInfo | None:
     ident = ident.upper().strip()
 
     # 1. Try navaid lookup first (local data, fastest)
-    navaid_result = search_navaids(ident)
-    if navaid_result.results:
-        navaid = navaid_result.results[0]  # Closest to OAK VOR
-        return WaypointInfo(
-            ident=navaid.ident,
-            name=navaid.name,
-            latitude=navaid.latitude,
-            longitude=navaid.longitude,
-            point_type="NAVAID",
-        )
+    navaid_point = _exact_navaid(ident, attrgetter("ident"))
+    if navaid_point:
+        return navaid_point
 
     # 2. Try airport lookup
     airports = _load_airport_references()
@@ -355,7 +367,8 @@ def get_point_coordinates(ident: str) -> WaypointInfo | None:
             point_type="FIX",
         )
 
-    return None
+    # 5. A name comes last: it can spell another point's identifier
+    return _exact_navaid(ident, attrgetter("name"))
 
 
 def calculate_distance_nm(from_ident: str, to_ident: str) -> tuple[float, str, str]:

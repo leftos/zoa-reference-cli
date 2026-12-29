@@ -11,6 +11,8 @@ from playwright.sync_api import (
 )
 from contextlib import contextmanager
 
+from .playwright_bootstrap import ensure_chromium_installed
+
 # Approximate taskbar height on Windows
 TASKBAR_HEIGHT = 48
 # Aspect ratio for chart viewing (width:height)
@@ -70,6 +72,7 @@ class BrowserSession:
     def start(self) -> None:
         """Start the browser session."""
         if self._playwright is None:
+            ensure_chromium_installed()
             self._playwright = sync_playwright().start()
             self._owns_playwright = True
         args = []

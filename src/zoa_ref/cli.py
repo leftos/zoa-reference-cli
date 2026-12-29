@@ -52,7 +52,6 @@ from .descent import is_fix_identifier
 from .distance import compute_bearing, compute_distance
 from .interactive import interactive_mode
 from .nct_routes import XferQuery
-from .playwright_bootstrap import ensure_chromium_installed
 
 
 def _use_utf8_output() -> None:
@@ -97,11 +96,6 @@ def main(ctx, playwright: bool):
     # prior buggy subprocess invocation) so stray "\e[O" sequences stop
     # leaking into the prompt.
     reset_terminal_state()
-
-    # On first run (typically in the standalone binary distribution), make
-    # sure Playwright's Chromium is installed and point PLAYWRIGHT_BROWSERS_PATH
-    # at ~/.zoa-ref/browsers. No-op on subsequent runs.
-    ensure_chromium_installed()
 
     # Store in context for subcommands that might need it
     ctx.ensure_object(dict)

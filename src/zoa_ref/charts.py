@@ -1,10 +1,10 @@
 """Chart lookup functionality for ZOA Reference Tool."""
 
+import http.client
 import io
 import json
 import re
 import urllib.request
-import urllib.error
 from dataclasses import dataclass
 from enum import Enum
 from playwright.sync_api import Page, TimeoutError as PlaywrightTimeout
@@ -273,10 +273,10 @@ def fetch_charts_from_api(airport: str) -> list[ChartInfo]:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=10) as response:
             data = json.loads(response.read().decode())
-    except urllib.error.URLError as e:
+    except (OSError, http.client.HTTPException) as e:
         print(f"Error fetching charts from API: {e}")
         return []
-    except json.JSONDecodeError as e:
+    except ValueError as e:
         print(f"Error parsing API response: {e}")
         return []
 
@@ -889,7 +889,7 @@ def download_pdf(
         req = urllib.request.Request(pdf_url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=timeout) as response:
             pdf_data = response.read()
-    except urllib.error.URLError:
+    except (OSError, http.client.HTTPException):
         return None
 
     # Cache the result

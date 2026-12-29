@@ -8,16 +8,17 @@ waypoint sequences.
 CIFP data is downloaded once per AIRAC cycle and cached locally.
 """
 
+import http.client
 import io
 import re
 import urllib.request
-import urllib.error
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from zoa_ref.cache import get_current_airac_cycle, CACHE_DIR
+from zoa_ref.cache import get_current_airac_cycle, write_whole, CACHE_DIR
 
 
 CIFP_BASE_URL = "https://aeronav.faa.gov/Upload_313-d/cifp/"
@@ -32,7 +33,7 @@ USER_AGENT = "ZOA-Reference-CLI/1.0"
 class CifpApproachFix:
     """A fix/waypoint in an approach procedure."""
 
-    approach_id: str  # e.g., "H17LZ" -> RNAV (GPS) Z RWY 17L
+    approach_id: str  # e.g., "H17LZ" -> RNAV (RNP) Z RWY 17L
     transition: str  # e.g., "LIBGE" or "" for main route
     fix_identifier: str  # e.g., "LIBGE", "KLOCK", "FMG"
     fix_type: str  # "IAF", "IF", "FAF", or ""
@@ -154,41 +155,33 @@ class FixUsesResult:
 # --- Enhanced Data Classes with Altitude/Speed Restrictions ---
 
 
+_ALTITUDE_SUFFIXES = {"+": "A", "H": "A", "J": "A", "V": "A", "-": "B", "G": "(GS)"}
+"""Text appended to the first altitude, by description code. Other codes add none."""
+
+
+def _format_altitude(feet: int) -> str:
+    return f"FL{feet // 100}" if feet >= 18000 else f"{feet}"
+
+
 @dataclass
 class AltitudeRestriction:
     """Altitude restriction for a procedure leg."""
 
-    description: str  # "+", "-", "@", "B", "G", "H", "I", "J", "V", or ""
+    # "+" at or above; "-" at or below; "@" or "" at; "B" between altitude1 and altitude2;
+    # "G" glide slope altitude; "H" at or above (glide slope); "I" at (glide slope intercept);
+    # "J" at or above (glide slope intercept); "V" at or above (step-down fix);
+    # "X" at (step-down fix)
+    description: str
     altitude1: int | None  # First altitude in feet (or None if not specified)
     altitude2: int | None  # Second altitude in feet (for "B" - between)
 
     def __str__(self) -> str:
         if not self.altitude1:
             return ""
-        alt1_str = (
-            f"FL{self.altitude1 // 100}"
-            if self.altitude1 >= 18000
-            else f"{self.altitude1}"
-        )
+        alt1_str = _format_altitude(self.altitude1)
         if self.description == "B" and self.altitude2:
-            alt2_str = (
-                f"FL{self.altitude2 // 100}"
-                if self.altitude2 >= 18000
-                else f"{self.altitude2}"
-            )
-            return f"{alt1_str}-{alt2_str}"
-        elif self.description == "+":
-            return f"{alt1_str}A"  # At or above
-        elif self.description == "-":
-            return f"{alt1_str}B"  # At or below
-        elif self.description in ("@", ""):
-            return alt1_str  # At (mandatory)
-        elif self.description == "G":
-            return f"{alt1_str}(GS)"
-        elif self.description == "H":
-            return f"{alt1_str}A"  # At or above alt_1
-        else:
-            return alt1_str
+            return f"{alt1_str}-{_format_altitude(self.altitude2)}"
+        return alt1_str + _ALTITUDE_SUFFIXES.get(self.description, "")
 
 
 @dataclass
@@ -390,7 +383,7 @@ def ensure_cifp_data() -> Path | None:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=CIFP_TIMEOUT) as response:
             zip_data = response.read()
-    except (urllib.error.URLError, TimeoutError) as e:
+    except (OSError, http.client.HTTPException) as e:
         print(f"Failed to download CIFP: {e}")
         return None
 
@@ -410,14 +403,17 @@ def ensure_cifp_data() -> Path | None:
 
             # Extract to cache
             cached_path.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(cifp_filename) as src, open(cached_path, "wb") as dst:
-                dst.write(src.read())
+            with zf.open(cifp_filename) as src:
+                write_whole(cached_path, src.read())
 
             print(f"CIFP data cached to {cached_path}")
             return cached_path
 
     except zipfile.BadZipFile as e:
         print(f"Invalid zip file: {e}")
+        return None
+    except (OSError, EOFError, zlib.error) as e:
+        print(f"Failed to save CIFP data: {e}")
         return None
 
 
@@ -444,14 +440,14 @@ APPROACH_TYPE_CODES = {
     "D": "VOR/DME",
     "F": "FMS",
     "G": "IGS",
-    "H": "RNAV (GPS)",  # Could be RNAV (RNP) - needs further distinction
+    "H": "RNAV (RNP)",
     "I": "ILS",
     "J": "GNSS",
     "L": "LOC",
     "N": "NDB",
     "P": "GPS",
     "Q": "NDB/DME",
-    "R": "RNAV",
+    "R": "RNAV (GPS)",
     "S": "VOR",  # VOR with DME required
     "T": "TACAN",
     "U": "SDF",
@@ -460,6 +456,14 @@ APPROACH_TYPE_CODES = {
     "X": "LDA",
     "Y": "MLS",  # Type A/B/C
     "Z": "MLS",  # Type B/C
+}
+
+# Circling approaches named by three letters ("LDA-C") whose first letter alone
+# would give the wrong type
+CIRCLING_APPROACH_TYPES = {
+    "LDA": "LDA",
+    "LBC": "LOC/DME BC",
+    "VDM": "VOR/DME",
 }
 
 
@@ -487,16 +491,29 @@ def _parse_approach_type(approach_id: str) -> str:
     """Get approach type from approach ID.
 
     Args:
-        approach_id: e.g., "H17LZ"
+        approach_id: e.g., "H17LZ" or "VDM-A"
 
     Returns:
-        Approach type string (e.g., "RNAV (GPS)")
+        Approach type string (e.g., "RNAV (RNP)")
     """
     if not approach_id:
         return "UNKNOWN"
 
+    circling = re.fullmatch(r"([A-Z]{3})-[A-Z]", approach_id)
+    if circling and circling[1] in CIRCLING_APPROACH_TYPES:
+        return CIRCLING_APPROACH_TYPES[circling[1]]
+
     type_code = approach_id[0]
     return APPROACH_TYPE_CODES.get(type_code, "UNKNOWN")
+
+
+def _approach_header(
+    procedure_type: str, identifier: str
+) -> tuple[str | None, str | None]:
+    """Get an approach's type and runway from its id, or (None, None) for a SID or STAR."""
+    if procedure_type != "APPROACH":
+        return None, None
+    return _parse_approach_type(identifier), _parse_runway_from_approach_id(identifier)
 
 
 def parse_approach_record(line: str) -> CifpApproachFix | None:
@@ -663,6 +680,48 @@ def get_approaches_for_airport(airport: str) -> dict[str, CifpApproach]:
     return approaches
 
 
+_NUMBER_WORDS = {
+    "ONE": "1",
+    "TWO": "2",
+    "THREE": "3",
+    "FOUR": "4",
+    "FIVE": "5",
+    "SIX": "6",
+    "SEVEN": "7",
+    "EIGHT": "8",
+    "NINE": "9",
+}
+
+_PROCEDURE_NAME_PATTERN = re.compile(
+    rf"^([A-Z]+(?: +[A-Z]+)*)\s*(\d|{'|'.join(_NUMBER_WORDS)})$"
+)
+
+
+def _procedure_id_prefixes(name: str) -> list[str]:
+    """Get the CIFP identifier prefixes a SID or STAR name can stand for.
+
+    Args:
+        name: Upper-case name without "(RNAV)", e.g. "SCOLA ONE" or "BIG SUR3".
+
+    Returns:
+        The name's identifier ("BIGSUR3") followed by one per navaid of that
+        name ("BSR3"), or the name itself when it has no procedure number.
+    """
+    match = _PROCEDURE_NAME_PATTERN.match(name)
+    if not match:
+        return [name]
+
+    from zoa_ref.navaids import get_all_navaid_identifiers
+
+    base = match.group(1).replace(" ", "")
+    number = _NUMBER_WORDS.get(match.group(2), match.group(2))
+    prefixes = [f"{base}{number}"]
+    for ident in get_all_navaid_identifiers(base):
+        if f"{ident}{number}" != prefixes[0]:
+            prefixes.append(f"{ident}{number}")
+    return prefixes
+
+
 def get_star_data(airport: str, star_name: str) -> CifpSTAR | None:
     """Get STAR data from CIFP.
 
@@ -686,44 +745,7 @@ def get_star_data(airport: str, star_name: str) -> CifpSTAR | None:
     # Strip off common suffixes like "(RNAV)" from chart names
     star_name = re.sub(r"\s*\(RNAV\)$", "", star_name)
 
-    # Normalize STAR name - extract base name and number
-    # "SCOLA1" -> base="SCOLA", num="1"
-    # "SCOLA ONE" -> base="SCOLA", num="1"
-    # "CONCORD TWO" -> base="CONCORD", num="2" -> also try "CCR2" (navaid identifier)
-    star_match = re.match(
-        r"^([A-Z]+)\s*(\d|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE)$", star_name
-    )
-    if star_match:
-        base_name = star_match.group(1)
-        num_part = star_match.group(2)
-        # Convert word to digit if needed
-        word_to_digit = {
-            "ONE": "1",
-            "TWO": "2",
-            "THREE": "3",
-            "FOUR": "4",
-            "FIVE": "5",
-            "SIX": "6",
-            "SEVEN": "7",
-            "EIGHT": "8",
-            "NINE": "9",
-        }
-        if num_part in word_to_digit:
-            num_part = word_to_digit[num_part]
-        star_id_prefix = f"{base_name}{num_part}"
-
-        # Also try navaid identifiers if base_name is a navaid name
-        # e.g., "CONCORD" -> ["CCR", "CON"] so "CONCORD2" -> try "CCR2", "CON2"
-        from zoa_ref.navaids import get_all_navaid_identifiers
-
-        navaid_idents = get_all_navaid_identifiers(base_name)
-        star_id_prefixes = [star_id_prefix]
-        for navaid_ident in navaid_idents:
-            if navaid_ident != base_name:
-                star_id_prefixes.append(f"{navaid_ident}{num_part}")
-    else:
-        star_id_prefix = star_name
-        star_id_prefixes = [star_id_prefix]
+    star_id_prefixes = _procedure_id_prefixes(star_name)
 
     search_prefix = f"SUSAP K{airport}"
 
@@ -791,7 +813,7 @@ def get_star_data(airport: str, star_name: str) -> CifpSTAR | None:
     ]
 
     return CifpSTAR(
-        identifier=star_id_prefix,
+        identifier=star_id_prefixes[0],
         waypoints=all_waypoints,
         transitions=sorted(transitions),
     )
@@ -907,42 +929,7 @@ def get_dp_data(airport: str, dp_name: str) -> CifpDP | None:
     # Strip off common suffixes like "(RNAV)" from chart names
     dp_name = re.sub(r"\s*\(RNAV\)$", "", dp_name)
 
-    # Normalize DP name - extract base name and number
-    # "CNDEL5" -> base="CNDEL", num="5"
-    # "CNDEL FIVE" -> base="CNDEL", num="5"
-    dp_match = re.match(
-        r"^([A-Z]+)\s*(\d|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE)$", dp_name
-    )
-    if dp_match:
-        base_name = dp_match.group(1)
-        num_part = dp_match.group(2)
-        # Convert word to digit if needed
-        word_to_digit = {
-            "ONE": "1",
-            "TWO": "2",
-            "THREE": "3",
-            "FOUR": "4",
-            "FIVE": "5",
-            "SIX": "6",
-            "SEVEN": "7",
-            "EIGHT": "8",
-            "NINE": "9",
-        }
-        if num_part in word_to_digit:
-            num_part = word_to_digit[num_part]
-        dp_id_prefix = f"{base_name}{num_part}"
-
-        # Also try navaid identifiers if base_name is a navaid name
-        from zoa_ref.navaids import get_all_navaid_identifiers
-
-        navaid_idents = get_all_navaid_identifiers(base_name)
-        dp_id_prefixes = [dp_id_prefix]
-        for navaid_ident in navaid_idents:
-            if navaid_ident != base_name:
-                dp_id_prefixes.append(f"{navaid_ident}{num_part}")
-    else:
-        dp_id_prefix = dp_name
-        dp_id_prefixes = [dp_id_prefix]
+    dp_id_prefixes = _procedure_id_prefixes(dp_name)
 
     search_prefix = f"SUSAP K{airport}"
 
@@ -1017,7 +1004,7 @@ def get_dp_data(airport: str, dp_name: str) -> CifpDP | None:
     ]
 
     return CifpDP(
-        identifier=dp_id_prefix,
+        identifier=dp_id_prefixes[0],
         waypoints=all_waypoints,
         transitions=sorted(transitions),
     )
@@ -1066,6 +1053,125 @@ def get_all_dps(airport: str) -> dict[str, CifpDP]:
     return dps
 
 
+# Typed approach type -> the first letters of the CIFP approach ids it can mean
+_APPROACH_NAME_LETTERS = {
+    "ILS": ("I",),
+    "LOC": ("L",),
+    "VOR": ("V",),
+    "RNAV": ("R", "H"),
+    "RNP": ("H",),
+    "GPS": ("P",),
+    "NDB": ("N",),
+    "LDA": ("X",),
+    "SDF": ("U",),
+    "TACAN": ("T",),
+}
+
+# Matches "ILS 17L", "ILS17L", "RNAV 17L Z", "RNAV17LZ" and "ILS Y 17R"
+_APPROACH_NAME_PATTERN = re.compile(
+    rf"^({'|'.join(_APPROACH_NAME_LETTERS)})\s*"
+    r"(?:([XYZW])\s+)?(?:OR\s+\w+\s+)?(?:RWY\s*)?"
+    r"(\d{1,2}[LRC]?)\s*([XYZWABCDEFGH])?$"
+)
+
+
+def _parse_approach_name(name: str) -> tuple[tuple[str, ...], str, str] | None:
+    """Parse an upper-case approach name.
+
+    Args:
+        name: e.g. "ILS 17L" or "RNAV Y 28R".
+
+    Returns:
+        The id letters, the runway and the variant ("" when none), or None
+        when the name is not an approach. The runway number has two digits, as
+        in CIFP ids ("7L" is "07L"). A variant after the runway wins over one
+        before it.
+    """
+    match = _APPROACH_NAME_PATTERN.match(name)
+    if not match:
+        return None
+    type_name, leading, runway, trailing = match.groups()
+    number = runway.rstrip("LRC")
+    padded = number.zfill(2) + runway[len(number) :]
+    return _APPROACH_NAME_LETTERS[type_name], padded, trailing or leading or ""
+
+
+def is_approach_name(name: str) -> bool:
+    """Say whether a typed name is an approach name, such as "ILS 28R"."""
+    return _parse_approach_name(name.upper().strip()) is not None
+
+
+def _listed_procedure_id(
+    line: str, prefixes: tuple[str, ...], approach: bool
+) -> str | None:
+    """Get the id a CIFP procedure record is listed under, if it matches.
+
+    Approach ids are compared without their hyphen ("H30-Z" matches "H30Z").
+    A SID or STAR is listed under its base id ("CNDEL5").
+    """
+    if line[12:13] not in (("F",) if approach else ("D", "E", "F")):
+        return None
+    proc_id = line[13:19].strip()
+    compared = proc_id.replace("-", "") if approach else proc_id
+    if not proc_id or not compared.startswith(prefixes):
+        return None
+    if line[12] == "F":
+        return proc_id
+    base = re.match(r"^([A-Z]+\d)", proc_id)
+    return base.group(1) if base else None
+
+
+def _matching_ids(
+    cifp_path: Path, airport: str, prefixes: tuple[str, ...], approach: bool
+) -> list[str]:
+    """Get the sorted ids an airport's procedures are listed under for the prefixes."""
+    search_prefix = f"SUSAP K{airport}"
+    with open(cifp_path, "r", encoding="latin-1") as f:
+        matching_ids = {
+            _listed_procedure_id(line, prefixes, approach)
+            for line in f
+            if line.startswith(search_prefix)
+        }
+    return sorted(proc_id for proc_id in matching_ids if proc_id)
+
+
+def _matching_approach_ids(
+    cifp_path: Path, airport: str, approach: tuple[tuple[str, ...], str, str]
+) -> list[str]:
+    """Get the approach ids a parsed approach name matches.
+
+    Without a variant, this finds all variants of the runway.
+    """
+    letters, runway, variant = approach
+    prefixes = tuple(f"{letter}{runway}{variant}" for letter in letters)
+    return _matching_ids(cifp_path, airport, prefixes, approach=True)
+
+
+def _resolve_approach_id(
+    cifp_path: Path, airport: str, approach: tuple[tuple[str, ...], str, str]
+) -> str | None:
+    """Get the one approach id a parsed approach name means.
+
+    A variant that matches nothing is dropped, and then only an approach with no
+    variant letter to that runway is accepted.
+
+    Returns:
+        The id, or None when the name matches no approach or several.
+    """
+    letters, runway, variant = approach
+    matches = _matching_approach_ids(cifp_path, airport, approach)
+    if not matches and variant:
+        plain_ids = {f"{letter}{runway}" for letter in letters}
+        matches = [
+            approach_id
+            for approach_id in _matching_approach_ids(
+                cifp_path, airport, (letters, runway, "")
+            )
+            if approach_id.replace("-", "") in plain_ids
+        ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def find_matching_procedures(airport: str, procedure_name: str) -> list[str]:
     """Find all procedure names that match a query.
 
@@ -1087,106 +1193,14 @@ def find_matching_procedures(airport: str, procedure_name: str) -> list[str]:
     procedure_name = procedure_name.upper().strip()
     procedure_name = re.sub(r"\s*\(RNAV\)$", "", procedure_name)
 
-    # Determine what we're looking for
-    search_prefix = f"SUSAP K{airport}"
-    proc_id_prefix: str | None = None
-    subsection_filter: str | None = None
+    approach = _parse_approach_name(procedure_name)
+    if approach:
+        return _matching_approach_ids(cifp_path, airport, approach)
 
-    # Check if it's an approach
-    approach_pattern = re.match(
-        r"^(ILS|LOC|VOR|RNAV|RNP|GPS|NDB|LDA|SDF|TACAN)\s*"
-        r"(?:(?:Y|Z|X|W)\s+)?(?:OR\s+\w+\s+)?(?:RWY\s*)?"
-        r"(\d{1,2}[LRC]?)\s*([XYZWABCDEFGH])?$",
-        procedure_name,
-    )
-    if approach_pattern:
-        subsection_filter = "F"
-        app_type_name = approach_pattern.group(1)
-        runway = approach_pattern.group(2)
-        variant = approach_pattern.group(3) or ""
-
-        type_map = {
-            "ILS": "I",
-            "LOC": "L",
-            "VOR": "V",
-            "RNAV": "H",
-            "RNP": "R",
-            "GPS": "P",
-            "NDB": "N",
-            "LDA": "X",
-            "SDF": "U",
-            "TACAN": "T",
-        }
-        type_code = type_map.get(app_type_name, "H")
-
-        if variant:
-            # Specific variant requested - look for exact match
-            proc_id_prefix = f"{type_code}{runway}{variant}"
-        else:
-            # No variant - look for all variants
-            proc_id_prefix = f"{type_code}{runway}"
-    else:
-        # SID/STAR - check for pattern
-        proc_match = re.match(
-            r"^([A-Z]+)\s*(\d|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE)$",
-            procedure_name,
-        )
-        if proc_match:
-            base_name = proc_match.group(1)
-            num_part = proc_match.group(2)
-            word_to_digit = {
-                "ONE": "1",
-                "TWO": "2",
-                "THREE": "3",
-                "FOUR": "4",
-                "FIVE": "5",
-                "SIX": "6",
-                "SEVEN": "7",
-                "EIGHT": "8",
-                "NINE": "9",
-            }
-            if num_part in word_to_digit:
-                num_part = word_to_digit[num_part]
-            proc_id_prefix = f"{base_name}{num_part}"
-        else:
-            proc_id_prefix = procedure_name
-
-    if not proc_id_prefix:
+    prefixes = tuple(_procedure_id_prefixes(procedure_name))
+    if not all(prefixes):
         return []
-
-    # Find all matching procedure IDs
-    matching_ids: set[str] = set()
-
-    with open(cifp_path, "r", encoding="latin-1") as f:
-        for line in f:
-            if not line.startswith(search_prefix):
-                continue
-
-            if len(line) <= 12:
-                continue
-
-            line_subsection = line[12]
-            if subsection_filter and line_subsection != subsection_filter:
-                continue
-            if line_subsection not in ("D", "E", "F"):
-                continue
-
-            proc_id = line[13:19].strip()
-            if not proc_id:
-                continue
-
-            # Check for match
-            if proc_id.startswith(proc_id_prefix):
-                if line_subsection in ("D", "E"):
-                    # SID/STAR - normalize to base ID
-                    match = re.match(r"^([A-Z]+\d)", proc_id)
-                    if match:
-                        matching_ids.add(match.group(1))
-                else:
-                    # Approach - keep full ID
-                    matching_ids.add(proc_id)
-
-    return sorted(matching_ids)
+    return _matching_ids(cifp_path, airport, prefixes, approach=False)
 
 
 def list_all_procedures(airport: str) -> list[str]:
@@ -1688,100 +1702,26 @@ def get_procedure_detail(
     # Strip off common suffixes like "(RNAV)" from chart names
     procedure_name = re.sub(r"\s*\(RNAV\)$", "", procedure_name)
 
-    # Determine procedure type and normalize the identifier
-    procedure_type: str
-    subsection: str
     proc_id_prefixes: list[str]
-    approach_type: str | None = None
-    runway: str | None = None
+    approach_id: str | None = None
 
-    # Check if it's an approach (starts with approach type identifier)
-    # Supports formats: "ILS 17L", "ILS17L", "RNAV 17L Z", "RNAV17LZ", "ILS Y 17R"
-    approach_pattern = re.match(
-        r"^(ILS|LOC|VOR|RNAV|RNP|GPS|NDB|LDA|SDF|TACAN)\s*"
-        r"(?:(?:Y|Z|X|W)\s+)?(?:OR\s+\w+\s+)?(?:RWY\s*)?"
-        r"(\d{1,2}[LRC]?)\s*([XYZWABCDEFGH])?$",
-        procedure_name,
-    )
-    if approach_pattern:
-        procedure_type = "APPROACH"
-        subsection = "F"
-        app_type_name = approach_pattern.group(1)
-        runway = approach_pattern.group(2)
-        variant = approach_pattern.group(3) or ""
-
-        # Map approach type to ARINC code
-        type_map = {
-            "ILS": "I",
-            "LOC": "L",
-            "VOR": "V",
-            "RNAV": "H",
-            "RNP": "R",  # RNP approaches have their own code
-            "GPS": "P",
-            "NDB": "N",
-            "LDA": "X",
-            "SDF": "U",
-            "TACAN": "T",
-        }
-        type_code = type_map.get(app_type_name, "H")
-
-        # Build approach ID (e.g., "I17R" for ILS 17R, "H17LZ" for RNAV Z 17L)
-        # Try multiple prefixes to catch different encoding variations
-        proc_id_prefixes = []
-        if variant:
-            proc_id_prefixes.append(f"{type_code}{runway}{variant}")
-        proc_id_prefixes.append(f"{type_code}{runway}")
-
-        approach_type = APPROACH_TYPE_CODES.get(type_code, app_type_name)
+    # An approach name means one approach id, whose legs alone are used
+    approach = _parse_approach_name(procedure_name)
+    if approach:
+        approach_id = _resolve_approach_id(cifp_path, airport, approach)
+        if not approach_id:
+            return None
+        proc_id_prefixes = [approach_id]
     else:
-        # Check for SID/STAR pattern (name + number)
-        proc_match = re.match(
-            r"^([A-Z]+)\s*(\d|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE)$",
-            procedure_name,
-        )
-        if proc_match:
-            base_name = proc_match.group(1)
-            num_part = proc_match.group(2)
-            # Convert word to digit if needed
-            word_to_digit = {
-                "ONE": "1",
-                "TWO": "2",
-                "THREE": "3",
-                "FOUR": "4",
-                "FIVE": "5",
-                "SIX": "6",
-                "SEVEN": "7",
-                "EIGHT": "8",
-                "NINE": "9",
-            }
-            if num_part in word_to_digit:
-                num_part = word_to_digit[num_part]
-            proc_id_prefix = f"{base_name}{num_part}"
-
-            # Try navaid identifiers too
-            from zoa_ref.navaids import get_all_navaid_identifiers
-
-            navaid_idents = get_all_navaid_identifiers(base_name)
-            proc_id_prefixes = [proc_id_prefix]
-            for navaid_ident in navaid_idents:
-                if navaid_ident != base_name:
-                    proc_id_prefixes.append(f"{navaid_ident}{num_part}")
-        else:
-            # Just use the name as-is
-            proc_id_prefixes = [procedure_name]
-
-        # Try both SID and STAR subsections
-        procedure_type = "SID"  # Will be updated if found in STAR
-        subsection = "D"  # Try SID first
+        proc_id_prefixes = _procedure_id_prefixes(procedure_name)
 
     search_prefix = f"SUSAP K{airport}"
 
     # Collect all legs
     all_legs: list[ProcedureLeg] = []
-    found_subsection = subsection
+    found_subsection = ""
     is_sbas_authorized = False
 
-    # First try the initial subsection
     with open(cifp_path, "r", encoding="latin-1") as f:
         for line in f:
             if not line.startswith(search_prefix):
@@ -1797,29 +1737,12 @@ def get_procedure_detail(
 
             proc_id = line[13:19].strip()
 
-            # Check if this matches our procedure
-            # For approaches: if variant specified, require exact match; otherwise prefix match
-            # For SIDs/STARs: use prefix matching
-            matched = False
-            for prefix in proc_id_prefixes:
-                if subsection == "F":  # Approach
-                    # If searching with variant (e.g., I17RZ), require exact match
-                    # If no variant (e.g., I17R), use prefix matching to find any variant
-                    if len(prefix) > 3 and prefix[-1] in "XYZWABCDEFGH":
-                        # Has variant - require exact match
-                        if proc_id == prefix:
-                            matched = True
-                            break
-                    else:
-                        # No variant - use prefix matching
-                        if proc_id.startswith(prefix):
-                            matched = True
-                            break
-                else:  # SID/STAR - prefix matching
-                    if proc_id.startswith(prefix):
-                        matched = True
-                        break
-            if not matched:
+            # An approach takes its id exactly; a SID or STAR matches by prefix
+            if not (
+                proc_id == approach_id
+                if approach_id
+                else proc_id.startswith(tuple(proc_id_prefixes))
+            ):
                 continue
 
             # Detect SBAS authorization continuations on approaches before
@@ -1842,13 +1765,8 @@ def get_procedure_detail(
     if not all_legs:
         return None
 
-    # Update procedure type based on what we found
-    if found_subsection == "D":
-        procedure_type = "SID"
-    elif found_subsection == "E":
-        procedure_type = "STAR"
-    elif found_subsection == "F":
-        procedure_type = "APPROACH"
+    subsection_types = {"D": "SID", "E": "STAR", "F": "APPROACH"}
+    procedure_type = subsection_types[found_subsection]
 
     # Resolve RF-arc center fix coordinates from the airport's terminal
     # waypoint table. Lookup happens once per get_procedure_detail call.
@@ -1904,6 +1822,7 @@ def get_procedure_detail(
 
     # Determine identifier
     identifier = proc_id_prefixes[0] if proc_id_prefixes else procedure_name
+    approach_type, runway = _approach_header(procedure_type, identifier)
 
     return CifpProcedureDetail(
         airport=airport,

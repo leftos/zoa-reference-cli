@@ -1,10 +1,26 @@
 """Route lookup functionality for ZOA Reference Tool."""
 
+import logging
+from collections.abc import Callable
 from dataclasses import dataclass
-from playwright.sync_api import Page, TimeoutError as PlaywrightTimeout
+from typing import TypeVar
 
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Locator, Page
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 ROUTES_URL = "https://reference.oakartcc.org/routes"
+TEC_HEADING = "TEC/AAR/ADR Routes"
+LOA_HEADING = "LOA Routes"
+REAL_WORLD_HEADING = "Real World Routes"
+FLIGHTS_HEADING = "Individual Flights"  # the second table under Real World Routes
+
+logger = logging.getLogger(__name__)
+Section = TypeVar("Section")
+
+
+class _UnreadableTableError(Exception):
+    """A table has rows, and none has the cells its section needs."""
 
 
 @dataclass
@@ -55,6 +71,7 @@ class RouteSearchResult:
     loa_rules: list[LoaRule]
     real_world: list[RealWorldRoute]
     recent_flights: list[RecentFlight]
+    unread_sections: list[str]  # headings of sections that couldn't be read
 
 
 def _fill_and_search(
@@ -79,9 +96,13 @@ def _fill_and_search(
         print("Warning: Page load timeout, departure input not found")
         return False
 
-    # Wait for search results to load
+    # The page goes network-idle before the search has run. The app fills in the
+    # departure box when the search finishes, with or without results.
     try:
-        page.wait_for_load_state("networkidle", timeout=10000)
+        page.wait_for_function(
+            "() => document.querySelector('#departureInput')?.value !== ''",
+            timeout=timeout,
+        )
     except PlaywrightTimeout:
         print("Warning: Timeout waiting for route search to complete")
         return False
@@ -91,141 +112,164 @@ def _fill_and_search(
 
 def _find_tables_after_h1(page: Page, h1_text: str) -> list:
     """
-    Find all tables that follow an H1 with the given text.
+    Find all tables between the H1 with the given text and the next H1.
 
-    Returns tables between this H1 and the next H1 (or end of content).
+    Matches in document order rather than among the H1's siblings, because the
+    page wraps some headings in their own container together with a button.
     """
+    return page.locator(
+        f"xpath=//table[preceding::h1[1][contains(normalize-space(.), '{h1_text}')]]"
+    ).all()
+
+
+def _click_and_wait(page: Page, button_text: str, selector: str) -> bool:
+    """Click a toggle button and wait for more matches of selector.
+
+    Does nothing if the page lacks the button or its label ends in "(0)", which
+    means it has nothing more to show.
+
+    Returns:
+        False if the click brought no new matches in time.
+    """
+    button = page.locator("button", has_text=button_text)
+    if button.count() == 0 or "(0)" in button.first.inner_text():
+        return True
+
+    before = page.locator(selector).count()
+    button.first.click()
     try:
-        h1 = page.locator(f"h1:has-text('{h1_text}')").first
-        if h1.count() == 0:
-            return []
-
-        # Get all following siblings that are tables, stopping at next H1
-        tables = []
-        siblings = h1.locator("xpath=following-sibling::*")
-        for i in range(siblings.count()):
-            sibling = siblings.nth(i)
-            tag = sibling.evaluate("el => el.tagName")
-            if tag == "H1":
-                break  # Stop at next H1
-            if tag == "TABLE":
-                tables.append(sibling)
-
-        return tables
-    except Exception:
-        return []
+        page.wait_for_function(
+            "([selector, before]) => document.querySelectorAll(selector).length > before",
+            arg=[selector, before],
+            timeout=5000,
+        )
+    except PlaywrightTimeout:
+        return False
+    return True
 
 
-def _scrape_tec_aar_adr_table(page: Page) -> list[TecAarAdrRoute]:
-    """Scrape the TEC/AAR/ADR Routes table (under 'TEC/AAR/ADR Routes' H1)."""
-    routes = []
-
-    try:
-        tables = _find_tables_after_h1(page, "TEC/AAR/ADR")
-        if not tables:
-            return routes
-
-        table = tables[0]  # First table under this H1
-        rows = table.locator("tr").all()
-
-        # Skip header row
-        for row in rows[1:]:
-            cells = row.locator("td").all()
-            if len(cells) >= 4:
-                routes.append(
-                    TecAarAdrRoute(
-                        dep_runway=cells[0].inner_text().strip(),
-                        arr_runway=cells[1].inner_text().strip(),
-                        types=cells[2].inner_text().strip(),
-                        route=cells[3].inner_text().strip(),
-                    )
-                )
-    except Exception:
-        pass
-
-    return routes
-
-
-def _scrape_loa_rules_table(page: Page) -> list[LoaRule]:
-    """Scrape the LOA Rules table (under 'LOA Rules' H1)."""
-    rules = []
-
-    try:
-        tables = _find_tables_after_h1(page, "LOA Rules")
-        if not tables:
-            return rules
-
-        table = tables[0]  # First table under this H1
-        rows = table.locator("tr").all()
-
-        # Skip header row
-        for row in rows[1:]:
-            cells = row.locator("td").all()
-            if len(cells) >= 3:
-                rules.append(
-                    LoaRule(
-                        route=cells[0].inner_text().strip(),
-                        rnav=cells[1].inner_text().strip(),
-                        notes=cells[2].inner_text().strip(),
-                    )
-                )
-    except Exception:
-        pass
-
-    return rules
-
-
-def _scrape_real_world_and_recent_flights(
+def _read_section(
     page: Page,
-) -> tuple[list[RealWorldRoute], list[RecentFlight]]:
-    """
-    Scrape both Real World Routes and Recent Flights tables.
+    heading: str,
+    expand: Callable[[Page], None],
+    parse: Callable[[list[Locator]], Section],
+) -> Section | None:
+    """Read a table of the section under the H1 with the given text.
 
-    Both are under the 'Real World Routes' H1:
-    - First table: Real World Routes
-    - Second table: Recent Flights
-    """
-    routes = []
-    flights = []
+    Args:
+        page: The loaded routes page.
+        heading: The section's full H1 text.
+        expand: Reveals the section's hidden content before it is read.
+        parse: Builds the result from the section's tables. It gets no tables
+            when the page has no such section.
 
+    Returns:
+        What parse returns, or None if the section couldn't be read.
+    """
     try:
-        tables = _find_tables_after_h1(page, "Real World Routes")
+        expand(page)
+        h1 = page.locator(f"xpath=//h1[contains(normalize-space(.), '{heading}')]")
+        present = h1.count() > 0
+        tables = _find_tables_after_h1(page, heading) if present else []
+        # The page shows a heading only along with its table.
+        if present and not tables:
+            return None
+        return parse(tables)
+    except (PlaywrightError, _UnreadableTableError):
+        logger.debug("Reading the %r section failed", heading, exc_info=True)
+        return None
 
-        # First table: Real World Routes
-        if len(tables) >= 1:
-            table = tables[0]
-            rows = table.locator("tr").all()
-            for row in rows[1:]:
-                cells = row.locator("td").all()
-                if len(cells) >= 3:
-                    routes.append(
-                        RealWorldRoute(
-                            frequency=cells[0].inner_text().strip(),
-                            route=cells[1].inner_text().strip(),
-                            altitude=cells[2].inner_text().strip(),
-                        )
-                    )
 
-        # Second table: Recent Flights
-        if len(tables) >= 2:
-            table = tables[1]
-            rows = table.locator("tr").all()
-            for row in rows[1:]:
-                cells = row.locator("td").all()
-                if len(cells) >= 4:
-                    flights.append(
-                        RecentFlight(
-                            callsign=cells[0].inner_text().strip(),
-                            aircraft_type=cells[1].inner_text().strip(),
-                            route=cells[2].inner_text().strip(),
-                            altitude=cells[3].inner_text().strip(),
-                        )
-                    )
+def _expand_nothing(page: Page) -> None:
+    """For the sections that show all their content."""
 
-    except Exception:
-        pass
 
-    return routes, flights
+def _expand_real_world(page: Page) -> None:
+    """The page hides infrequent routes behind a button."""
+    button_text = "Show Infrequent Routes"
+    if not _click_and_wait(page, button_text, "table tr"):
+        print(f"Warning: Timeout waiting for '{button_text}'")
+
+
+def _read_flights(page: Page) -> list[RecentFlight] | None:
+    """Read the recent flights, the second table under Real World Routes.
+
+    The page hides them behind a button. Returns None if they couldn't be read.
+    """
+    try:
+        if not _click_and_wait(page, "Show Individual Flights", "table"):
+            return None
+        tables = _find_tables_after_h1(page, REAL_WORLD_HEADING)
+        return _parse_flights(tables[1:2])
+    except (PlaywrightError, _UnreadableTableError):
+        logger.debug("Reading the recent flights failed", exc_info=True)
+        return None
+
+
+def _body_rows(table: Locator, min_cells: int) -> list[list[Locator]]:
+    """Cells of each row after the header that has at least min_cells of them."""
+    rows = [row.locator("td").all() for row in table.locator("tr").all()[1:]]
+    usable = [cells for cells in rows if len(cells) >= min_cells]
+    if rows and not usable:
+        raise _UnreadableTableError(f"No row has {min_cells} cells")
+    return usable
+
+
+def _text(cell: Locator) -> str:
+    return cell.inner_text().strip()
+
+
+def _parse_tec_aar_adr(tables: list[Locator]) -> list[TecAarAdrRoute]:
+    return [
+        TecAarAdrRoute(
+            dep_runway=_text(cells[0]),
+            arr_runway=_text(cells[1]),
+            types=_text(cells[2]),
+            route=_text(cells[3]),
+        )
+        for table in tables[:1]
+        for cells in _body_rows(table, 4)
+    ]
+
+
+def _parse_loa_rules(tables: list[Locator]) -> list[LoaRule]:
+    """The page leaves out the RNAV column when no row uses it, and shows RNAV
+    as a check mark icon rather than text.
+    """
+    return [
+        LoaRule(
+            route=_text(cells[0]),
+            rnav="Yes" if len(cells) >= 3 and cells[1].locator("svg").count() else "",
+            notes=_text(cells[-1]),
+        )
+        for table in tables[:1]
+        for cells in _body_rows(table, 2)
+    ]
+
+
+def _parse_real_world(tables: list[Locator]) -> list[RealWorldRoute]:
+    return [
+        RealWorldRoute(
+            frequency=_text(cells[0]),
+            route=_text(cells[1]),
+            altitude=_text(cells[2]),
+        )
+        for table in tables[:1]
+        for cells in _body_rows(table, 3)
+    ]
+
+
+def _parse_flights(tables: list[Locator]) -> list[RecentFlight]:
+    return [
+        RecentFlight(
+            callsign=_text(cells[0]),
+            aircraft_type=_text(cells[1]),
+            route=_text(cells[2]),
+            altitude=_text(cells[3]),
+        )
+        for table in tables
+        for cells in _body_rows(table, 4)
+    ]
 
 
 def search_routes(
@@ -242,16 +286,27 @@ def search_routes(
     # Small delay to ensure all tables are populated
     page.wait_for_timeout(500)
 
-    # Scrape Real World Routes and Recent Flights together (both under same H1)
-    real_world, recent_flights = _scrape_real_world_and_recent_flights(page)
+    real_world = _read_section(
+        page, REAL_WORLD_HEADING, _expand_real_world, _parse_real_world
+    )
+    flights = _read_flights(page)
+    tec_aar_adr = _read_section(page, TEC_HEADING, _expand_nothing, _parse_tec_aar_adr)
+    loa_rules = _read_section(page, LOA_HEADING, _expand_nothing, _parse_loa_rules)
+    in_page_order = (
+        (TEC_HEADING, tec_aar_adr),
+        (LOA_HEADING, loa_rules),
+        (REAL_WORLD_HEADING, real_world),
+        (FLIGHTS_HEADING, flights),
+    )
 
     return RouteSearchResult(
         departure=departure,
         arrival=arrival,
-        tec_aar_adr=_scrape_tec_aar_adr_table(page),
-        loa_rules=_scrape_loa_rules_table(page),
-        real_world=real_world,
-        recent_flights=recent_flights,
+        tec_aar_adr=tec_aar_adr or [],
+        loa_rules=loa_rules or [],
+        real_world=real_world or [],
+        recent_flights=flights or [],
+        unread_sections=[heading for heading, rows in in_page_order if rows is None],
     )
 
 

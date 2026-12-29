@@ -1,11 +1,11 @@
 """Procedure/SOP lookup functionality for ZOA Reference Tool."""
 
+import http.client
 import io
 import json
 import re
 import time
 import urllib.request
-import urllib.error
 from dataclasses import dataclass, asdict
 from playwright.sync_api import Page, TimeoutError as PlaywrightTimeout
 
@@ -716,7 +716,7 @@ def _download_pdf(url: str, timeout: int = 30, use_cache: bool = True) -> bytes 
         )
         with urllib.request.urlopen(req, timeout=timeout) as response:
             pdf_data = response.read()
-    except (urllib.error.URLError, TimeoutError):
+    except (OSError, http.client.HTTPException):
         return None
 
     # Cache the result

@@ -1,11 +1,12 @@
-"""First-run Chromium installation for frozen/standalone builds.
+"""On-demand Chromium installation for frozen/standalone builds.
 
 The GitHub Actions release build does not bundle Chromium — it would bloat
-each archive by ~300-500 MB per platform. Instead, we download it on first
-use into ``~/.zoa-ref/browsers`` via Playwright's own install driver.
+each archive by ~300-500 MB per platform. Instead, we download it when a
+browser is first needed into ``~/.zoa-ref/browsers`` via Playwright's own install driver.
 
-This module must be imported and :func:`ensure_chromium_installed` called
-before any :class:`BrowserSession` is constructed.
+:func:`ensure_chromium_installed` must run before Playwright starts:
+``BrowserSession.start`` calls it, so commands that need no browser never
+download anything, and interactive startup calls it ahead of its browser step.
 """
 
 import json
@@ -19,6 +20,10 @@ import click
 from .config import PLAYWRIGHT_BROWSERS_DIR
 
 _ENV_VAR = "PLAYWRIGHT_BROWSERS_PATH"
+
+# Playwright writes this empty file in a browser's folder once its install finished.
+# A folder without it may be a cut-off download with a truncated executable.
+_INSTALL_COMPLETE_MARKER = "INSTALLATION_COMPLETE"
 
 
 # Playwright's on-disk directory layout uses ``<name-with-underscores>-<rev>``
@@ -66,11 +71,16 @@ def _required_chromium_dirs() -> list[str] | None:
     return required or None
 
 
-def _chromium_already_installed() -> bool:
-    """Return True if the expected Chromium revisions are present.
+def _is_complete(folder: Path) -> bool:
+    return (folder / _INSTALL_COMPLETE_MARKER).is_file()
 
+
+def _chromium_already_installed() -> bool:
+    """Return True if the expected Chromium revisions are completely installed.
+
+    A browser folder counts only when Playwright's completion marker is in it.
     If we can't determine the expected revisions (e.g. ``browsers.json`` is
-    missing), fall back to a loose "any ``chromium-*`` dir exists" check so
+    missing), fall back to a loose "any complete ``chromium-*`` dir" check so
     we don't spam a reinstall every launch.
     """
     if not PLAYWRIGHT_BROWSERS_DIR.exists():
@@ -79,11 +89,11 @@ def _chromium_already_installed() -> bool:
     required = _required_chromium_dirs()
     if required is None:
         return any(
-            entry.is_dir() and entry.name.startswith("chromium-")
+            entry.name.startswith("chromium-") and _is_complete(entry)
             for entry in PLAYWRIGHT_BROWSERS_DIR.iterdir()
         )
 
-    return all((PLAYWRIGHT_BROWSERS_DIR / d).is_dir() for d in required)
+    return all(_is_complete(PLAYWRIGHT_BROWSERS_DIR / d) for d in required)
 
 
 def _run_playwright_install() -> None:
@@ -114,13 +124,15 @@ def _run_playwright_install() -> None:
 
 
 def ensure_chromium_installed() -> None:
-    """Ensure Playwright's Chromium is installed, downloading on first run.
+    """Ensure Playwright's Chromium is installed, downloading it if it isn't.
 
     - Sets ``PLAYWRIGHT_BROWSERS_PATH`` to ``~/.zoa-ref/browsers`` so every
       subsequent Playwright call uses that location.
     - If Chromium is not yet present, runs the Playwright install driver
       and prints a clear progress message.
-    - Idempotent: safe to call on every launch.
+    - Safe to call again in one process: a later call reads the
+      ``PLAYWRIGHT_BROWSERS_PATH`` set by the first one as a user override and
+      returns at once.
     - Respects a user-provided ``PLAYWRIGHT_BROWSERS_PATH`` override — if
       the env var is already set, assume the user knows what they're doing
       and skip our custom location entirely.
@@ -137,7 +149,7 @@ def ensure_chromium_installed() -> None:
 
     PLAYWRIGHT_BROWSERS_DIR.mkdir(parents=True, exist_ok=True)
     click.echo(
-        "First run: downloading Chromium browser (~150 MB, one-time)...",
+        "Downloading Chromium browser (~150 MB, one-time)...",
         err=True,
     )
     try:

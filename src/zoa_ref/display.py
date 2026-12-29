@@ -5,13 +5,16 @@ from typing import Any
 
 import click
 
-from .airways import AirwaySearchResult, FixAirwaysResult
+from .airways import AirwayFix, AirwaySearchResult, FixAirwaysResult
 from .atis import AtisInfo
 from .charts import ChartMatch
 from .cifp import CifpProcedureDetail, FixUsesResult, ProcedureLeg
-from .descent import DescentResult, DescentMode, FixDescentResult
-from .icao import AirlineSearchResult, AirportSearchResult, AircraftSearchResult
-from .mea import MeaResult
+from .descent import DescentMode, DescentResult, FixDescentResult
+from .icao import AircraftSearchResult, AirlineSearchResult, AirportSearchResult
+from .mea import MeaResult, MeaSegment
+from .mea_fixes import FixNote, Reception
+from .metar import MetarInfo
+from .nasr import Crossing
 from .navaids import NavaidSearchResult
 from .nct_routes import (
     FLOW_ORDER,
@@ -26,9 +29,8 @@ from .nct_routes import (
 )
 from .positions import PositionSearchResult
 from .procedures import ProcedureMatch
-from .routes import RouteSearchResult
-from .metar import MetarInfo
-from .scratchpads import ScratchpadResult, ScratchpadFacility
+from .routes import FLIGHTS_HEADING, RouteSearchResult
+from .scratchpads import ScratchpadFacility, ScratchpadResult
 
 
 def print_table_header(title: str, header: str) -> None:
@@ -51,12 +53,32 @@ def print_table_empty(title: str, message: str) -> None:
     click.echo()
 
 
+def _report_unread_sections(result: RouteSearchResult, show_flights: bool) -> bool:
+    """Name each unread section whose content was asked for, on stderr.
+
+    Returns:
+        True if any was named.
+    """
+    asked = [
+        heading
+        for heading in result.unread_sections
+        if show_flights or heading != FLIGHTS_HEADING
+    ]
+    for heading in asked:
+        click.echo(
+            f'Couldn\'t read the "{heading}" section of the routes page.', err=True
+        )
+    return bool(asked)
+
+
 def display_routes(
     result: RouteSearchResult,
     max_real_world: int | None = 5,
     show_flights: bool = False,
 ) -> None:
     """Display route search results in formatted CLI output."""
+    any_unread = _report_unread_sections(result, show_flights)
+
     # Check if all results are empty
     has_any = (
         result.tec_aar_adr
@@ -66,7 +88,8 @@ def display_routes(
     )
 
     if not has_any:
-        click.echo("\nNo routes found.")
+        if not any_unread:
+            click.echo("\nNo routes found.")
         return
 
     click.echo()
@@ -99,7 +122,12 @@ def display_tec_aar_adr_table(routes: list) -> None:
     click.echo("-" * 80)
 
     for r in routes:
-        click.echo(f"{r.dep_runway:<10} {r.arr_runway:<10} {r.types:<10} {r.route}")
+        prefix = f"{r.dep_runway:<10} {r.arr_runway:<10} {r.types:<10} "
+        route_lines = [line.strip() for line in r.route.splitlines() if line.strip()]
+        first, *alternates = route_lines or [""]
+        click.echo(f"{prefix}{first}")
+        for alternate in alternates:
+            click.echo(f"{' ' * len(prefix)}{alternate}")
     click.echo()
 
 
@@ -465,15 +493,29 @@ def display_fix_descent(result: FixDescentResult) -> None:
     )
 
 
+def _airway_fix_label(fix: AirwayFix, highlight_fixes: list[str] | None) -> str:
+    """Label a fix for airway output: navaids get their name, highlights get brackets."""
+    from .navaids import get_navaid_name
+
+    label = fix.identifier
+    if fix.is_navaid:
+        name = get_navaid_name(fix.identifier)
+        if name:
+            label = f"{fix.identifier} ({name})"
+
+    if highlight_fixes and fix.identifier in highlight_fixes:
+        label = click.style(f"[{label}]", fg="yellow", bold=True)
+    return label
+
+
 def display_airway(result: AirwaySearchResult) -> None:
     """Display airway information with fixes.
 
-    Shows the airway identifier, direction, and list of fixes.
+    Shows the airway identifier, direction, and list of fixes, one block per
+    continuous segment with a line naming each gap between segments.
     Navaids show their full name in parentheses.
     If a highlight fix is specified, it's marked with brackets.
     """
-    from .navaids import get_navaid_name
-
     if not result.airway:
         click.echo(f"\nAirway '{result.query}' not found.")
         return
@@ -482,28 +524,26 @@ def display_airway(result: AirwaySearchResult) -> None:
 
     # Header with direction
     direction_str = f" ({airway.direction})" if airway.direction else ""
+    segments_str = f" in {len(airway.segments)} segments" if len(airway.segments) > 1 else ""
     click.echo()
-    click.echo(f"AIRWAY {airway.identifier}{direction_str} - {len(airway.fixes)} fixes")
+    click.echo(f"AIRWAY {airway.identifier}{direction_str} - {len(airway.fixes)} fixes{segments_str}")
     click.echo()
 
-    # Build fix strings
-    fix_parts = []
-    for fix in airway.fixes:
-        # Look up navaid name if it's a navaid
-        if fix.is_navaid:
-            name = get_navaid_name(fix.identifier)
-            fix_str = f"{fix.identifier} ({name})" if name else fix.identifier
-        else:
-            fix_str = fix.identifier
+    previous: list[AirwayFix] | None = None
+    for segment in airway.segments:
+        if previous:
+            click.echo(f"  (no airway between {previous[-1].identifier} and {segment[0].identifier})")
+        for line in _wrap_fix_parts([_airway_fix_label(fix, result.highlight_fixes) for fix in segment]):
+            click.echo(line)
+        previous = segment
+    click.echo()
 
-        # Highlight the specified fixes in yellow
-        if result.highlight_fixes and fix.identifier in result.highlight_fixes:
-            fix_str = click.style(f"[{fix_str}]", fg="yellow", bold=True)
 
-        fix_parts.append(fix_str)
+def _wrap_fix_parts(fix_parts: list[str]) -> list[str]:
+    """Join fix labels with ".." and wrap to a reasonable line length.
 
-    # Join with ".." and wrap to reasonable line length
-    # Use click.unstyle to get visible length (without ANSI codes)
+    Uses click.unstyle to measure visible length (without ANSI codes).
+    """
     max_width = 75
     lines = []
     current_line = ""
@@ -524,16 +564,11 @@ def display_airway(result: AirwaySearchResult) -> None:
 
     if current_line:
         lines.append(current_line)
-
-    for line in lines:
-        click.echo(line)
-    click.echo()
+    return lines
 
 
 def display_fix_airways(result: FixAirwaysResult) -> None:
-    """Display all airways that contain a given fix."""
-    from .navaids import get_navaid_name
-
+    """Display all airways that contain a given fix, with its neighbours on its segment."""
     if not result.airways:
         click.echo(f"\nNo airways found containing '{result.query}'.")
         return
@@ -546,32 +581,19 @@ def display_fix_airways(result: FixAirwaysResult) -> None:
     for airway in result.airways:
         direction_str = f" ({airway.direction})" if airway.direction else ""
 
-        # Build a snippet of fixes around the queried fix
-        names = airway.fix_names
-        try:
-            idx = names.index(fix)
-        except ValueError:
+        # Build a snippet of fixes around the queried fix, within its segment
+        segment = next((s for s in airway.segments if any(f.identifier == fix for f in s)), None)
+        if segment is None:
             continue
+        idx = next(i for i, f in enumerate(segment) if f.identifier == fix)
 
         # Show up to 2 fixes before and after
         start = max(0, idx - 2)
-        end = min(len(names), idx + 3)
-        snippet_parts = []
-        for i in range(start, end):
-            fix_obj = airway.fixes[i]
-            if fix_obj.is_navaid:
-                name = get_navaid_name(fix_obj.identifier)
-                label = f"{fix_obj.identifier} ({name})" if name else fix_obj.identifier
-            else:
-                label = fix_obj.identifier
-
-            if fix_obj.identifier == fix:
-                label = click.style(f"[{label}]", fg="yellow", bold=True)
-
-            snippet_parts.append(label)
+        end = min(len(segment), idx + 3)
+        snippet_parts = [_airway_fix_label(f, [fix]) for f in segment[start:end]]
 
         prefix = ".." if start > 0 else ""
-        suffix = ".." if end < len(names) else ""
+        suffix = ".." if end < len(segment) else ""
         snippet = prefix + "..".join(snippet_parts) + suffix
 
         click.echo(
@@ -580,6 +602,151 @@ def display_fix_airways(result: FixAirwaysResult) -> None:
         )
 
     click.echo()
+
+
+def _gnss_mark(is_gnss: bool) -> str:
+    return " (GNSS)" if is_gnss else ""
+
+
+def _echo_mea_verdict(result: MeaResult) -> None:
+    """Print the safety status, or the maximum MEA when no altitude was given."""
+    required = " - GNSS REQUIRED" if result.gnss_airways else ""
+    if result.altitude is None:
+        from_gnss = any(s.is_gnss and s.mea == result.max_mea for s in result.segments)
+        click.echo(f"Maximum MEA: {result.max_mea:,} ft{_gnss_mark(from_gnss)}")
+    elif result.is_safe:
+        click.echo(
+            click.style(
+                f"SAFE: {result.altitude:,} ft meets MEA requirement of {result.max_mea:,} ft{required}",
+                fg="green",
+            )
+        )
+    elif result.is_safe is False:
+        click.echo(
+            click.style(
+                f"WARNING: {result.altitude:,} ft is BELOW required MEA of {result.max_mea:,} ft",
+                fg="yellow",
+                bold=True,
+            )
+        )
+    else:
+        click.echo(
+            click.style(
+                f"INCOMPLETE: {result.altitude:,} ft meets the known MEAs (up to {result.max_mea:,} ft), "
+                f"but part of the route has no MEA data{required}",
+                fg="yellow",
+            )
+        )
+    if result.altitude is not None and result.gnss_airways:
+        click.echo(f"GNSS MEAs used on: {', '.join(result.gnss_airways)}.")
+    click.echo()
+
+
+_BOUND = {
+    "N": "northbound",
+    "NE": "northeastbound",
+    "E": "eastbound",
+    "SE": "southeastbound",
+    "S": "southbound",
+    "SW": "southwestbound",
+    "W": "westbound",
+    "NW": "northwestbound",
+}
+_UNNAMED_FIX = "a fix the FAA doesn't name"
+
+
+def _bound(crossing: Crossing) -> str:
+    """Spell out a crossing's direction after a space, empty when it has none."""
+    if crossing.direction is None:
+        return ""
+    return f" {_BOUND.get(crossing.direction, crossing.direction)}"
+
+
+def _fix_note_text(note: FixNote) -> str:
+    """Describe an altitude at a fix."""
+    if isinstance(note, Reception):
+        return f"Identify {note.fix} at or above {note.altitude:,} (MRA)"
+    if note.fix is None:
+        return f"Minimum crossing altitude {note.altitude:,}{_bound(note)}, at {_UNNAMED_FIX} (MCA)"
+    return f"Cross {note.fix}{_bound(note)} at or above {note.altitude:,} (MCA)"
+
+
+def _echo_crossings_above(result: MeaResult) -> None:
+    """Warn about each crossing altitude above the altitude asked about."""
+    for crossing in result.crossings_above:
+        click.echo(
+            click.style(
+                f"WARNING: {result.altitude:,} ft is below the {crossing.altitude:,} ft needed to cross "
+                f"{crossing.fix or _UNNAMED_FIX}{_bound(crossing)} (MCA)",
+                fg="yellow",
+            )
+        )
+
+
+def _segment_altitudes(seg: MeaSegment) -> str:
+    """Write the altitudes that apply along a segment."""
+    items = [
+        (seg.mea, f"MEA {{:,}} ft{_gnss_mark(seg.is_gnss)}"),
+        (seg.gnss_beside, "{:,} (GNSS)"),
+        (seg.dme, "{:,} (DME/DME/IRU)"),
+        (seg.moca, "MOCA {:,}"),
+        (seg.maa, "MAA {:,}"),
+    ]
+    return "   ".join(text.format(altitude) for altitude, text in items if altitude)
+
+
+def _echo_mea_segment(label: str, seg: MeaSegment) -> None:
+    """Print one segment after its padded label, with its notes under the MEA."""
+    click.echo(f"{label}{_segment_altitudes(seg)}")
+    notes = [_fix_note_text(note) for note in (*seg.crossings, *seg.receptions)]
+    if seg.signal_gap:
+        notes.append("Gap in navigation signal coverage at the MEA")
+    for note in notes:
+        click.echo(" " * len(label) + note)
+
+
+def _echo_all_met(result: MeaResult) -> None:
+    """Say that no segment has an MEA above the altitude asked about."""
+    if result.missing:
+        click.echo("All segments with an MEA meet the specified altitude.")
+    else:
+        click.echo("All segments meet the specified altitude requirement.")
+
+
+def _echo_mea_segments(result: MeaResult) -> None:
+    """Print the segments listed, or say that all of them are met."""
+    if not result.segments:
+        if result.altitude is not None:
+            _echo_all_met(result)
+        return
+
+    if result.altitude is not None:
+        click.echo(f"Segments exceeding {result.altitude:,} ft:")
+        click.echo("-" * 60)
+
+    # Highest MEA first
+    segments = sorted(result.segments, key=lambda s: s.mea, reverse=True)
+    labels = [f"  {seg.airway} {seg.segment_start} -> {seg.segment_end}" for seg in segments]
+    width = max(len(label) for label in labels) + 4
+    for label, seg in zip(labels, segments):
+        _echo_mea_segment(label.ljust(width), seg)
+
+
+def _echo_mea_notes(result: MeaResult) -> None:
+    """Print how the route was read, the altitudes no segment shows and the gaps."""
+    for fix, airway in result.off_airway:
+        click.echo(f"{fix} is not on {airway}, so all of {airway} is counted.")
+    for airway, other in result.unclear_junctions:
+        click.echo(
+            f"Where {airway} meets {other} is unclear, so all of {airway} is counted."
+        )
+    for name, key, others in result.read_as:
+        verb = "exists" if len(others) == 1 else "exist"
+        click.echo(f"{name} is read as {key}; {' and '.join(others)} also {verb}.")
+    for airway, note in result.loose_notes:
+        click.echo(f"{airway}: {_fix_note_text(note)}")
+    if result.missing:
+        click.echo(f"No MEA data for: {', '.join(result.missing)}")
 
 
 def _xfer_classes(row: Row, answer: XferAnswer) -> str:
@@ -729,50 +896,19 @@ def display_mea(result: MeaResult) -> None:
     click.echo()
 
     if result.max_mea is None:
-        click.echo("No airways found in route (or no MEA data available).")
-        return
-
-    # Show safety status if altitude was provided
-    if result.altitude is not None:
-        if result.is_safe:
-            click.echo(
-                click.style(
-                    f"SAFE: {result.altitude:,} ft meets MEA requirement of {result.max_mea:,} ft",
-                    fg="green",
-                )
-            )
+        if result.missing:
+            click.echo("No MEA found for this route.")
         else:
-            click.echo(
-                click.style(
-                    f"WARNING: {result.altitude:,} ft is BELOW required MEA of {result.max_mea:,} ft",
-                    fg="yellow",
-                    bold=True,
-                )
-            )
-        click.echo()
+            click.echo("No airways found in route (or no MEA data available).")
+        _echo_crossings_above(result)
     else:
-        click.echo(f"Maximum MEA: {result.max_mea:,} ft")
-        click.echo()
+        _echo_mea_verdict(result)
+        _echo_crossings_above(result)
+        if result.crossings_above:
+            click.echo()
+        _echo_mea_segments(result)
 
-    # Show segments with MEA data
-    if result.segments:
-        if result.altitude is not None:
-            click.echo(f"Segments exceeding {result.altitude:,} ft:")
-        else:
-            click.echo("Segments with MEA restrictions:")
-        click.echo("-" * 60)
-
-        # Sort segments by MEA (highest first)
-        sorted_segments = sorted(result.segments, key=lambda s: s.mea, reverse=True)
-
-        for seg in sorted_segments:
-            moca_str = f" (MOCA: {seg.moca:,})" if seg.moca else ""
-            click.echo(
-                f"  {seg.airway} {seg.segment_start} -> {seg.segment_end}: "
-                f"MEA {seg.mea:,} ft{moca_str}"
-            )
-    elif result.altitude is not None and result.is_safe:
-        click.echo("All segments meet the specified altitude requirement.")
+    _echo_mea_notes(result)
 
 
 def _format_restriction(leg: ProcedureLeg) -> tuple[str, str]:
@@ -826,7 +962,7 @@ def _format_runway_label(rwy_name: str) -> str:
         RW10 -> RWY 10
     """
     # Strip "RW" prefix
-    rwy = rwy_name[2:] if rwy_name.startswith("RW") else rwy_name
+    rwy = rwy_name.removeprefix("RW")
 
     # Handle special CIFP suffixes
     if rwy.endswith("B"):
@@ -960,7 +1096,7 @@ def _display_star_horizontal(
 
     # If single transition + single runway group, show everything as one continuous route
     if len(meaningful_transitions) == 1 and len(rwy_groups) == 1:
-        trans_name, trans_fixes = next(iter(meaningful_transitions.items()))
+        _trans_name, trans_fixes = next(iter(meaningful_transitions.items()))
 
         # Build fully merged route: transition -> common -> runway
         continuous_route: list[ProcedureLeg] = list(trans_fixes)
