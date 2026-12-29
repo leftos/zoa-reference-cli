@@ -40,6 +40,8 @@ MIN_ROW_HEIGHT = 5.0
 MIN_BAND_COVERAGE = 0.5
 TITLE_REACH = 30.0
 FOOTER_TOP = 740.0
+# A cut table row's text starts at most 12.5 pt below the table's end, the closest prose 20.1 pt.
+ROW_TEXT_REACH = 15.0
 INDENT_MARGIN = 5.0
 HEADER_REACH = 12.0
 MIN_GRID_COLUMNS = 2
@@ -769,7 +771,7 @@ def _is_title_or_heading(text: str) -> bool:
 def _refuse_dropped_text_below(page: Page, grid: Grid, stop: float) -> None:
     """Refuse a page whose text past the table's end the grid would drop."""
     ceiling = min(stop, FOOTER_TOP)
-    past = [word for word in page["words"] if _center_y(word) > grid.bottom]
+    past = [word for word in page["words"] if _center_y(word) >= grid.bottom]
     for line in text_lines(past):
         if line.top >= ceiling:
             continue
@@ -791,6 +793,20 @@ def _handoff_grid(page: Page, header: Header, limit: float) -> Grid:
                 "left border stops, so its rows would be lost"
             )
     _refuse_dropped_text_below(page, grid, stop)
+    return grid
+
+
+def _reference_grid(page: Page, header: Header) -> Grid:
+    """Build a reference table's grid, refusing one with a line of text just below its end."""
+    grid = build_grid(page, header, NO_LIMIT)
+    ceiling = min(_stop_below(page, grid.bottom, NO_LIMIT), FOOTER_TOP)
+    past = [word for word in page["words"] if _center_y(word) >= grid.bottom]
+    for line in text_lines(past):
+        if line.top < ceiling and line.top - grid.bottom < ROW_TEXT_REACH:
+            raise ExtractError(
+                f"p{page['number']}: a row of text at y={line.top} sits just below the "
+                "table, so it would be lost"
+            )
     return grid
 
 
@@ -1596,7 +1612,7 @@ def _reference_grids(pages: list[Page], spec: ColumnSpec) -> list[tuple[Page, Gr
     grids = []
     for page in pages:
         for header in find_headers(page, spec):
-            grids.append((page, build_grid(page, header, NO_LIMIT)))
+            grids.append((page, _reference_grid(page, header)))
     return grids
 
 
@@ -1660,7 +1676,7 @@ def extract_sop_sectors(pages: list[Page]) -> list[dict[str, str]]:
             continue
         area = _area_at(pages, page["number"])
         for header in headers:
-            grid = build_grid(page, header, NO_LIMIT)
+            grid = _reference_grid(page, header)
             sectors.extend(
                 _sector_entry(cells, area) for cells in grid.rows if cells["name"].text
             )

@@ -630,6 +630,86 @@ def test_text_under_a_heading_below_a_table_is_allowed() -> None:
     assert not [item for item in unconsumed if "a row of text" in item]
 
 
+def _sop_page(number: int) -> dict[str, Any]:
+    return next(page for page in _pages("sop") if page["number"] == number)
+
+
+def _complex_page(note_top: float) -> dict[str, Any]:
+    """Build a complex table ending at y=145, with a line of text at ``note_top``."""
+    page = _table_page(
+        "Airport Complexes",
+        headers=("COMPLEX", "AIRPORTS"),
+        edges=(50.0, 200.0, 400.0),
+        rows_of_cells=(("Bay", "SFO, OAK"),),
+    )
+    page["words"].append(_word("Note", 60.0, note_top))
+    return page
+
+
+def _clip_border(page: dict[str, Any], x: float, y: float) -> dict[str, Any]:
+    """End the vertical rule at ``x`` at height ``y``."""
+    page["v_edges"] = [
+        {**edge, "bottom": min(edge["bottom"], y)} if abs(edge["x"] - x) < 1.0 else edge
+        for edge in page["v_edges"]
+        if abs(edge["x"] - x) >= 1.0 or edge["top"] < y
+    ]
+    return page
+
+
+def test_clipped_left_border_on_a_reference_table_is_refused() -> None:
+    page = _clip_border(_sop_page(6), 36.2, 569.9)
+    with pytest.raises(extractor.ExtractError, match="p6"):
+        extractor.extract_complexes([page])
+
+
+@pytest.mark.parametrize(
+    ("number", "text_center", "extract"),
+    [
+        (6, 580.3, extractor.extract_complexes),
+        (7, 581.1, extractor.extract_flows),
+        (18, 206.3, extractor.extract_sop_sectors),
+    ],
+)
+def test_reference_table_ending_on_its_last_row_text_centre_is_refused(
+    number: int, text_center: float, extract: Any
+) -> None:
+    page = _clip_border(_sop_page(number), 36.2, text_center)
+    with pytest.raises(extractor.ExtractError, match=f"p{number}:"):
+        extract([page])
+
+
+def test_handoff_table_ending_on_its_last_row_text_centre_is_unconsumed() -> None:
+    page = _table_page(
+        "Morgan Exit Routes",
+        rows_of_cells=(
+            ("Valley", "V111", "P", "7,000", "Direct KARNN"),
+            ("Seca", "MRY", "T", "9,000", "Direct MRY"),
+        ),
+    )
+    last_text_center = HEADER_BOTTOM + ROW_HEIGHT + 7.0
+    _clip_border(page, SOP_EDGES[0], last_text_center)
+    page["h_edges"] = [edge for edge in page["h_edges"] if edge["y"] <= 146.0]
+    unconsumed = _one_page(page).coverage["SOP"].unconsumed
+    assert [item for item in unconsumed if "p40" in item and "a row of text" in item]
+
+
+def test_text_at_the_row_reach_below_a_reference_table_is_allowed() -> None:
+    page = _complex_page(145.0 + 15.0)
+    assert extractor.extract_complexes([page]) == {"Bay": ["SFO", "OAK"]}
+
+
+def test_text_inside_the_row_reach_below_a_reference_table_is_refused() -> None:
+    page = _complex_page(145.0 + 14.9)
+    with pytest.raises(extractor.ExtractError, match="p40"):
+        extractor.extract_complexes([page])
+
+
+def test_untouched_reference_captures_extract() -> None:
+    assert extractor.extract_complexes([_sop_page(6)])
+    assert extractor.extract_flows([_sop_page(7)])
+    assert extractor.extract_sop_sectors([_sop_page(18)])
+
+
 def test_unconsumed_table_exits_nonzero_and_writes_nothing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
