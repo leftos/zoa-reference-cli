@@ -678,6 +678,41 @@ def find_procedure_by_name(
 # --- PDF Heading Extraction ---
 
 
+def _procedure_uuid(url: str) -> str | None:
+    """The cache key of a procedure PDF's URL, if it has one."""
+    match = re.search(r"zoapdfs/([^/]+)\.pdf", url) or re.search(
+        r"controllers/file/([^/?]+)", url
+    )
+    return match.group(1) if match else None
+
+
+def _cached_procedure_pdf(uuid: str) -> bytes | None:
+    """This cycle's cached copy of a procedure PDF, if it is a PDF."""
+    from zoa_ref import cache
+
+    airac, _, _ = cache.get_current_airac_cycle()
+    cached = cache.get_cached_procedure_pdf(uuid, airac)
+    return cached if cached and cache.is_pdf(cached) else None
+
+
+def _fetch_pdf(url: str, timeout: int) -> bytes | None:
+    """Fetch a procedure PDF, or None when the reply is missing or no PDF."""
+    from zoa_ref import cache
+
+    full_url = url if url.startswith("http") else f"{REFERENCE_BASE_URL}/{url}"
+
+    try:
+        req = urllib.request.Request(
+            full_url, headers={"User-Agent": "ZOA-Reference-CLI/1.0"}
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            pdf_data = response.read()
+    except (OSError, http.client.HTTPException):
+        return None
+
+    return pdf_data if cache.is_pdf(pdf_data) else None
+
+
 def _download_pdf(url: str, timeout: int = 30, use_cache: bool = True) -> bytes | None:
     """Download PDF content from URL, with optional caching.
 
@@ -694,33 +729,18 @@ def _download_pdf(url: str, timeout: int = 30, use_cache: bool = True) -> bytes 
     """
     from zoa_ref import cache
 
-    # Extract UUID from URL for cache key
-    uuid_match = re.search(r"zoapdfs/([^/]+)\.pdf", url) or re.search(
-        r"controllers/file/([^/?]+)", url
-    )
-    uuid = uuid_match.group(1) if uuid_match else None
+    uuid = _procedure_uuid(url) if use_cache else None
 
     # Try cache first
-    if use_cache and uuid:
-        airac, _, _ = cache.get_current_airac_cycle()
-        cached = cache.get_cached_procedure_pdf(uuid, airac)
+    if uuid:
+        cached = _cached_procedure_pdf(uuid)
         if cached:
             return cached
 
-    # Download fresh
-    full_url = url if url.startswith("http") else f"{REFERENCE_BASE_URL}/{url}"
-
-    try:
-        req = urllib.request.Request(
-            full_url, headers={"User-Agent": "ZOA-Reference-CLI/1.0"}
-        )
-        with urllib.request.urlopen(req, timeout=timeout) as response:
-            pdf_data = response.read()
-    except (OSError, http.client.HTTPException):
-        return None
+    pdf_data = _fetch_pdf(url, timeout)
 
     # Cache the result
-    if use_cache and uuid and pdf_data:
+    if uuid and pdf_data:
         airac, _, _ = cache.get_current_airac_cycle()
         cache.cache_procedure_pdf(uuid, pdf_data, airac)
 

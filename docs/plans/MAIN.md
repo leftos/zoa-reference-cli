@@ -31,9 +31,6 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 
 ## Backlog
 
-- [ ] **Keep only whole, real PDFs in the chart and SOP caches.** The processed copies are still written straight to their final path (`open_procedure_pdf` in `commands.py`, `download_and_merge_pdfs` and `download_and_rotate_pdf` in `charts.py`), so a full disk ends in a traceback and leaves a cut PDF.
-
-  `download_pdf` in `charts.py` and `_download_pdf` in `procedures.py` also cache any reply for the whole cycle, an HTML error page included: check for a PDF first. Found by review of the dropped-download fix.
 - [ ] **Upgrade Playwright so Linux users on Ubuntu 26.04 get a browser.** The locked Playwright 1.60.0 refuses to install Chromium there (`Playwright does not support chromium on ubuntu26.04-x64`), so every command that needs a browser fails. The CI is pinned to `ubuntu-24.04` in `.github/workflows/test.yml` and `release.yml` on `feat/auto-update` for the same reason; unpin it with the upgrade. The Mac builder needs the new Chromium installed, or its browser tests skip without a word. Found by the first CI run of PR #4.
 - [ ] **Replace `nest_asyncio` before Python 3.16.** `enable_nested_event_loops` in `src/zoa_ref/input.py` is the only caller of `nest_asyncio.apply()`, which calls `asyncio.get_event_loop_policy` (`nest_asyncio.py:40`, `:71`), slated for removal in 3.16.
 

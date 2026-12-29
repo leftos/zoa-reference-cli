@@ -9,7 +9,7 @@ The rule that shapes it: command logic lives once in `commands.py`, and both the
 | Task | Files, in order | Deep doc |
 |---|---|---|
 | Add or change a command | `src/zoa_ref/commands.py` (the `do_*` function) → `src/zoa_ref/cli.py` (Click command) → `src/zoa_ref/interactive.py` (`_handle_*_interactive` and the `INTERACTIVE_COMMANDS` registry) → `src/zoa_ref/cli_utils.py` (`COMMAND_HELP`, `INTERACTIVE_HELP_COMMANDS`) → `src/zoa_ref/autocomplete.py` (`INTERACTIVE_COMMANDS`) | `CLAUDE.md` (Key Patterns) |
-| Change chart lookup or name matching | `src/zoa_ref/charts.py` (`ChartQuery.parse`) → `src/zoa_ref/fuzzy.py` → `src/zoa_ref/commands.py` (`do_chart_lookup`, `do_list_charts`) → `tests/test_charts_chart_code.py` | [`../.claude/rules/charts.md`](../.claude/rules/charts.md) |
+| Change chart lookup or name matching | `src/zoa_ref/charts.py` (`ChartQuery.parse`) → `src/zoa_ref/fuzzy.py` → `src/zoa_ref/commands.py` (`do_chart_lookup`, `do_list_charts`) → `tests/test_charts_chart_code.py`, `tests/test_whole_pdfs.py` | [`../.claude/rules/charts.md`](../.claude/rules/charts.md) |
 | Fix a CIFP (ARINC 424) parsing bug | `src/zoa_ref/cifp.py` → `tests/conftest.py` (`make_cifp_line`) → the matching `tests/test_cifp_*.py` | [`plans/archive/cifp-parser-drift-from-yaat.md`](plans/archive/cifp-parser-drift-from-yaat.md) |
 | Change the `cifp` or `uses` output | `src/zoa_ref/commands.py` (`do_cifp_lookup`, `do_uses_lookup`) → `src/zoa_ref/display.py` → `src/zoa_ref/cifp.py` | none |
 | Change navaid or airway data | `src/zoa_ref/nasr.py` → `src/zoa_ref/navaids.py` → `src/zoa_ref/airways.py` → `tests/test_nasr_awy.py`, `tests/test_airways.py`, `tests/test_completion_after_failure.py` | none |
@@ -52,6 +52,8 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 
   `_load_navaid_data` in `nasr.py` follows the same rule: an empty load is not kept, answers for `NAVAID_RETRY_SECONDS` or until `NAV.txt` is on disk, and is then tried again. After a failure `ZoaCompleter` asks again only while `NAV.txt` is on disk, so a keystroke never starts a second download, and an empty chart list is never cached.
 - **A downloaded file is cached through `write_whole`.** The NASR, CIFP and PDF cache writers use it (`cache.py`), so a dropped download or a full disk leaves no cut file under the real name for a later run to trust.
+
+  A PDF is cached only when `is_pdf` accepts it, and a cached copy that fails the check is downloaded again. The processed copy that opens goes through `write_processed_pdf`, which writes in place when Windows won't replace a file a viewer holds open, so a new rotation still shows.
 - **Opened PDFs go through a stable link.** `commands.py` writes each processed chart or SOP PDF to `processed/<AIRAC>/` and opens it through `processed/current/<name>.pdf` (`link_stable_pdf` in `cache.py`, called via `_stable_path`), so its `file://` URL and browser history survive a cycle change. A new open path that skips `_stable_path` gets a URL that changes every cycle.
 - **Import cycle between `cli.py` and `interactive.py`.** Handlers in `interactive.py` import `main` from `cli.py` lazily inside each function, because `cli.py` imports `interactive_mode` at module level; a module-level import back would be circular.
 - **`install.py` runs before any dependency exists.** It and `run.py` use the standard library only and never import `zoa_ref`; the install stamp lives in `~/.zoa-ref/install-stamp.json` and hashes `src/`, `pyproject.toml` and `uv.lock`, so a new input to the build (a file outside `src/`) also needs adding to `source_hash`.
@@ -72,6 +74,8 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - `tests/test_dropped_downloads.py`: that a METAR, chart, PDF or CIFP download that drops or can't be saved, or a NASR folder that can't be created, is reported without a traceback, and that the CIFP and PDF cache writers leave no cut file.
 - `tests/test_completion_after_failure.py`: when a failed navaid load is tried again (`nasr.py`), that tab completion starts no second download, and that an empty chart list is not cached.
 - `tests/test_cifp_after_failure.py`: that no CIFP loader keeps a failed load, when a failed download is tried again, and what a lookup says meanwhile.
+- `tests/test_whole_pdfs.py`: that only real PDFs are cached, and that a chart or SOP that can't be saved opens from its URL and leaves no cut file.
+- `tests/test_chart_list_retry.py`: when chart-name completion fetches a failed airport again, and that it does so in the background without printing.
 - `tests/test_airways.py`: CIFP airway parsing in `airways.py`, its split into continuous segments, and the `airway` output in `display.py`.
 - `tests/test_mea.py`, `tests/test_mea_route.py`, `tests/test_mea_display.py`: which segment and direction each MEA belongs to, how a typed route is read, and the SAFE, WARNING and INCOMPLETE verdicts.
 - `tests/test_mea_fixes.py`: which leg and direction show a crossing or reception altitude.

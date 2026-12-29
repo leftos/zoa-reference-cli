@@ -11,7 +11,12 @@ from playwright.sync_api import Page
 
 from .atis import ATIS_AIRPORTS, fetch_all_atis, fetch_atis
 from .browser import BrowserSession, _calculate_viewport_size
-from .cache import get_airac_for_caching, get_processed_pdf_path, link_stable_pdf
+from .cache import (
+    get_airac_for_caching,
+    get_processed_pdf_path,
+    link_stable_pdf,
+    write_processed_pdf,
+)
 from .charts import (
     ChartInfo,
     ChartMatch,
@@ -223,6 +228,38 @@ def _stable_path(cache_path: Path) -> Path:
         return cache_path
 
 
+def _save_processed_pdf(
+    filename: str, airac: str, save: Callable[[Path], bool]
+) -> Path | None:
+    """Have save write a processed PDF into its cycle folder.
+
+    Returns:
+        The saved file, or None when save returned False or the disk refused it.
+    """
+    try:
+        cache_path = get_processed_pdf_path(filename, airac)
+        return cache_path if save(cache_path) else None
+    except OSError as e:
+        click.echo(f"Failed to save {filename}: {e}", err=True)
+        return None
+
+
+def _save_procedure_pdf(procedure: ProcedureInfo) -> Path | None:
+    """Download a procedure PDF and save the copy to open."""
+    pdf_data = download_procedure_pdf(procedure.full_url)
+    if not pdf_data:
+        click.echo("Failed to download, opening URL directly...", err=True)
+        return None
+
+    def save(cache_path: Path) -> bool:
+        # Strip metadata so browser shows our filename
+        write_processed_pdf(cache_path, strip_pdf_metadata(pdf_data))
+        return True
+
+    filename = sanitize_procedure_filename(procedure.name)
+    return _save_processed_pdf(filename, get_airac_for_caching(), save)
+
+
 def open_procedure_pdf(procedure: ProcedureInfo, page_num: int = 1) -> None:
     """Open a procedure PDF at a specific page."""
     click.echo(f"Opening: {procedure.name}")
@@ -230,16 +267,8 @@ def open_procedure_pdf(procedure: ProcedureInfo, page_num: int = 1) -> None:
         click.echo(f"  Page: {page_num}")
 
     # Download PDF to cache with descriptive name
-    pdf_data = download_procedure_pdf(procedure.full_url)
-    if pdf_data:
-        # Strip metadata so browser shows our filename
-        clean_pdf = strip_pdf_metadata(pdf_data)
-        filename = sanitize_procedure_filename(procedure.name)
-        airac = get_airac_for_caching()
-        cache_path = get_processed_pdf_path(filename, airac)
-        with open(cache_path, "wb") as f:
-            f.write(clean_pdf)
-
+    cache_path = _save_procedure_pdf(procedure)
+    if cache_path:
         stable_path = _stable_path(cache_path)
 
         # Open with page fragment
@@ -249,13 +278,114 @@ def open_procedure_pdf(procedure: ProcedureInfo, page_num: int = 1) -> None:
             open_in_browser(str(stable_path), view="FitV")
     else:
         # Fall back to opening URL directly
-        click.echo("Failed to download, opening URL directly...", err=True)
         pdf_url = procedure.full_url
         if page_num > 1:
             url_with_page = f"{pdf_url}#page={page_num}&zoom=FitV&view=FitV"
         else:
             url_with_page = f"{pdf_url}#zoom=FitV&view=FitV"
         webbrowser.open(url_with_page)
+
+
+def _chart_fragment(page_num: int | None) -> str:
+    """The URL fragment that shows a chart, at page_num if one is given."""
+    fragment = "zoom=FitV&view=FitV"
+    if page_num:
+        fragment = f"page={page_num}&{fragment}"
+    return fragment
+
+
+def _open_chart_in_session(
+    pdf_url: str,
+    chart_name: str,
+    session: "BrowserSession",
+    page_num: int | None,
+) -> str:
+    """Show a one-page chart in the Playwright browser, reusing its tab."""
+    pw_page, was_existing = session.get_or_create_page(pdf_url)
+    if was_existing:
+        click.echo(f"Chart already open: {chart_name}")
+    else:
+        pw_page.goto(f"{pdf_url}#{_chart_fragment(page_num)}")
+        click.echo(f"Chart found: {chart_name}")
+        if page_num:
+            click.echo(f"  Page: {page_num}")
+    return pdf_url
+
+
+def _open_chart_in_system(
+    pdf_url: str,
+    filename: str,
+    chart_name: str,
+    rotation: int | None,
+    page_num: int | None,
+) -> str:
+    """Save a one-page chart, rotated if needed, and open it in the system browser."""
+
+    def save(cache_path: Path) -> bool:
+        if download_and_rotate_pdf(pdf_url, str(cache_path), rotation):
+            return True
+        click.echo("Failed to download chart", err=True)
+        return False
+
+    airac = get_airac_for_caching(pdf_url)
+    cache_path = _save_processed_pdf(filename, airac, save)
+    if not cache_path:
+        # Fall back to opening URL directly (no rotation)
+        webbrowser.open(f"{pdf_url}#{_chart_fragment(page_num)}")
+        return pdf_url
+
+    view_mode = detect_pdf_view_mode(str(cache_path))
+    click.echo(f"Opening chart: {chart_name}")
+    if page_num:
+        click.echo(f"  Page: {page_num}")
+    stable_path = _stable_path(cache_path)
+    open_in_browser(str(stable_path), view=view_mode, page=page_num)
+    return str(stable_path)
+
+
+def _open_first_page(pdf_url: str, session: "BrowserSession | None") -> str:
+    """Open the first page's URL when the merged chart cannot be made."""
+    click.echo("Failed to merge PDF pages, opening first page only")
+    if session is not None:
+        page, was_existing = session.get_or_create_page(pdf_url)
+        if not was_existing:
+            page.goto(f"{pdf_url}#{_chart_fragment(None)}")
+    else:
+        webbrowser.open(f"{pdf_url}#{_chart_fragment(None)}")
+    return pdf_url
+
+
+def _open_merged_chart(
+    pdf_urls: list[str],
+    filename: str,
+    chart_name: str,
+    rotation: int | None,
+    session: "BrowserSession | None",
+) -> str:
+    """Merge a chart's pages into one PDF and open it."""
+    num_pages = len(pdf_urls)
+    click.echo(f"Chart has {num_pages} pages, merging...")
+
+    airac = get_airac_for_caching(pdf_urls[0])
+    cache_path = _save_processed_pdf(
+        filename,
+        airac,
+        lambda path: download_and_merge_pdfs(pdf_urls, str(path), rotation),
+    )
+    if not cache_path:
+        return _open_first_page(pdf_urls[0], session)
+
+    view_mode = detect_pdf_view_mode(str(cache_path))
+    stable_path = _stable_path(cache_path)
+    if session is not None:
+        # Playwright mode
+        page = session.new_page()
+        page.goto(f"{stable_path.as_uri()}#zoom={view_mode}&view={view_mode}")
+    else:
+        # System browser mode
+        open_in_browser(str(stable_path), view=view_mode)
+    click.echo(f"Chart found: {chart_name} ({num_pages} pages)")
+    return str(stable_path)
 
 
 def open_chart_pdf(
@@ -283,77 +413,17 @@ def open_chart_pdf(
     Returns:
         Path to opened file/URL, or None on failure.
     """
-    num_pages = len(pdf_urls)
-
-    if num_pages == 1:
-        pdf_url = pdf_urls[0]
-
-        if session is not None:
-            # Playwright mode: check if already open (tab reuse)
-            pw_page, was_existing = session.get_or_create_page(pdf_url)
-            if was_existing:
-                click.echo(f"Chart already open: {chart_name}")
-            else:
-                fragment = "zoom=FitV&view=FitV"
-                if page_num:
-                    fragment = f"page={page_num}&{fragment}"
-                pw_page.goto(f"{pdf_url}#{fragment}")
-                click.echo(f"Chart found: {chart_name}")
-                if page_num:
-                    click.echo(f"  Page: {page_num}")
-            return pdf_url
-
-        # System browser mode: download, optionally rotate, and open
+    if len(pdf_urls) > 1:
         filename = sanitize_chart_filename(airport, chart_name)
-        airac = get_airac_for_caching(pdf_url)
-        cache_path = get_processed_pdf_path(filename, airac)
+        return _open_merged_chart(pdf_urls, filename, chart_name, rotation, session)
 
-        if download_and_rotate_pdf(pdf_url, str(cache_path), rotation):
-            view_mode = detect_pdf_view_mode(str(cache_path))
-            click.echo(f"Opening chart: {chart_name}")
-            if page_num:
-                click.echo(f"  Page: {page_num}")
-            stable_path = _stable_path(cache_path)
-            open_in_browser(str(stable_path), view=view_mode, page=page_num)
-            return str(stable_path)
-        else:
-            click.echo("Failed to download chart", err=True)
-            # Fall back to opening URL directly (no rotation)
-            fragment = "zoom=FitV&view=FitV"
-            if page_num:
-                fragment = f"page={page_num}&{fragment}"
-            webbrowser.open(f"{pdf_url}#{fragment}")
-            return pdf_url
-    else:
-        # Multi-page chart - merge pages
-        click.echo(f"Chart has {num_pages} pages, merging...")
+    pdf_url = pdf_urls[0]
+    if session is not None:
+        # Playwright mode
+        return _open_chart_in_session(pdf_url, chart_name, session, page_num)
 
-        filename = sanitize_chart_filename(airport, chart_name)
-        airac = get_airac_for_caching(pdf_urls[0])
-        cache_path = get_processed_pdf_path(filename, airac)
-
-        if download_and_merge_pdfs(pdf_urls, str(cache_path), rotation):
-            view_mode = detect_pdf_view_mode(str(cache_path))
-            stable_path = _stable_path(cache_path)
-            if session is not None:
-                # Playwright mode
-                page = session.new_page()
-                page.goto(f"{stable_path.as_uri()}#zoom={view_mode}&view={view_mode}")
-            else:
-                # System browser mode
-                open_in_browser(str(stable_path), view=view_mode)
-            click.echo(f"Chart found: {chart_name} ({num_pages} pages)")
-            return str(stable_path)
-        else:
-            click.echo("Failed to merge PDF pages, opening first page only")
-            pdf_url = pdf_urls[0]
-            if session is not None:
-                page, was_existing = session.get_or_create_page(pdf_url)
-                if not was_existing:
-                    page.goto(f"{pdf_url}#zoom=FitV&view=FitV")
-            else:
-                webbrowser.open(f"{pdf_url}#zoom=FitV&view=FitV")
-            return pdf_url
+    filename = sanitize_chart_filename(airport, chart_name)
+    return _open_chart_in_system(pdf_url, filename, chart_name, rotation, page_num)
 
 
 def list_procedures(

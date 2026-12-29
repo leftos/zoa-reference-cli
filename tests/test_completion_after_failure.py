@@ -215,7 +215,9 @@ def test_completion_after_the_file_appears_during_a_failed_load(server, monkeypa
 
 
 def test_empty_chart_list_is_not_cached(monkeypatch, empty_cache):
-    monkeypatch.setattr(autocomplete, "fetch_charts_from_api", lambda airport: [])
+    monkeypatch.setattr(
+        autocomplete, "fetch_charts_from_api", lambda airport, quiet=False: []
+    )
     chart_cache = autocomplete.ChartListCache()
 
     chart_cache._fetch_worker(["OAK"])

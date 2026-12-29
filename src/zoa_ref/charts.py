@@ -3,18 +3,28 @@
 import http.client
 import io
 import json
+import logging
 import re
 import urllib.request
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
+from typing import TYPE_CHECKING
 from playwright.sync_api import Page, TimeoutError as PlaywrightTimeout
 
-from zoa_ref.config import REFERENCE_BASE_URL, get_temp_dir
+from zoa_ref.config import REFERENCE_BASE_URL
 from zoa_ref.fuzzy import calculate_similarity as _calculate_similarity
+
+if TYPE_CHECKING:
+    from pypdf import PdfWriter
 
 CHARTS_URL = f"{REFERENCE_BASE_URL}/charts"
 CHARTS_API_URL = "https://charts-api.oakartcc.org/v1/charts"
 USER_AGENT = "ZOA-Reference-CLI/1.0"
+
+logger = logging.getLogger(__name__)
+# Without a handler of its own, Python prints an unconfigured logger's warnings
+logger.addHandler(logging.NullHandler())
 
 # Airport code to city/airport name mapping for procedure name expansion
 # Used to match queries like "RNO1" to "RENO ONE" at RNO airport
@@ -257,12 +267,21 @@ def _charts_from_payload(data: dict) -> list[ChartInfo]:
     return charts
 
 
-def fetch_charts_from_api(airport: str) -> list[ChartInfo]:
+def _report_fetch_failure(message: str, quiet: bool) -> None:
+    """Print why a chart list fetch failed, or only log it when quiet."""
+    if quiet:
+        logger.warning("%s", message)
+    else:
+        print(message)
+
+
+def fetch_charts_from_api(airport: str, quiet: bool = False) -> list[ChartInfo]:
     """
     Fetch charts for an airport from the charts API.
 
     Args:
         airport: FAA or ICAO airport identifier (e.g., "OAK" or "KOAK")
+        quiet: Log a failure instead of printing it
 
     Returns:
         List of ChartInfo objects for the airport.
@@ -274,10 +293,10 @@ def fetch_charts_from_api(airport: str) -> list[ChartInfo]:
         with urllib.request.urlopen(req, timeout=10) as response:
             data = json.loads(response.read().decode())
     except (OSError, http.client.HTTPException) as e:
-        print(f"Error fetching charts from API: {e}")
+        _report_fetch_failure(f"Error fetching charts from API: {e}", quiet)
         return []
     except ValueError as e:
-        print(f"Error parsing API response: {e}")
+        _report_fetch_failure(f"Error parsing API response: {e}", quiet)
         return []
 
     charts = _charts_from_payload(data)
@@ -721,6 +740,37 @@ def strip_pdf_metadata(pdf_data: bytes) -> bytes:
         return pdf_data
 
 
+def _download_all(pdf_urls: list[str]) -> list[bytes] | None:
+    """Download every PDF (using the cache), or None when one fails."""
+    pdf_data_list = []
+    for url in pdf_urls:
+        pdf_data = download_pdf(url)
+        if not pdf_data:
+            print(f"Error downloading {url}")
+            return None
+        pdf_data_list.append(pdf_data)
+    return pdf_data_list
+
+
+def _append_pages(writer: "PdfWriter", pdf_data: bytes, rotation: int) -> None:
+    """Add every page of a PDF to the writer, rotated by rotation degrees."""
+    from pypdf import PdfReader
+
+    for page in PdfReader(io.BytesIO(pdf_data)).pages:
+        if rotation:
+            page.rotate(rotation)
+        writer.add_page(page)
+
+
+def _writer_bytes(writer: "PdfWriter") -> bytes:
+    """The writer's document as bytes, without its metadata."""
+    # Clear metadata so browser shows our filename
+    writer.add_metadata({})
+    output = io.BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
 def download_and_merge_pdfs(
     pdf_urls: list[str],
     output_path: str,
@@ -737,65 +787,31 @@ def download_and_merge_pdfs(
 
     Returns:
         True if successful, False otherwise.
+
+    Raises:
+        OSError: The merged PDF could not be saved.
     """
-    from pypdf import PdfReader, PdfWriter
-    import tempfile
-    import os
+    from pypdf import PdfWriter
+    from zoa_ref import cache
 
     if not pdf_urls:
         return False
 
+    # Download all PDFs first
+    pdf_data_list = _download_all(pdf_urls)
+    if pdf_data_list is None:
+        return False
+
     writer = PdfWriter()
-    temp_files = []
-    pdf_data_list = []
-    auto_detect = rotation is None
+    for pdf_data in pdf_data_list:
+        # Auto-detect rotation for each PDF individually
+        page_rotation = (
+            detect_rotation_needed(pdf_data) if rotation is None else rotation
+        )
+        _append_pages(writer, pdf_data, page_rotation)
 
-    try:
-        # Download all PDFs first (using cache)
-        for url in pdf_urls:
-            pdf_data = download_pdf(url)
-            if not pdf_data:
-                print(f"Error downloading {url}")
-                return False
-            pdf_data_list.append(pdf_data)
-
-        # Process each PDF
-        for pdf_data in pdf_data_list:
-            # Auto-detect rotation for each PDF individually
-            if auto_detect:
-                page_rotation = detect_rotation_needed(pdf_data)
-            else:
-                page_rotation = rotation
-
-            # Write to temp file (pypdf needs a file, not bytes)
-            temp_fd, temp_path = tempfile.mkstemp(suffix=".pdf", dir=get_temp_dir())
-            temp_files.append(temp_path)
-            with os.fdopen(temp_fd, "wb") as f:
-                f.write(pdf_data)
-
-            # Read and append pages with optional rotation
-            reader = PdfReader(temp_path)
-            for page in reader.pages:
-                if page_rotation:
-                    page.rotate(page_rotation)
-                writer.add_page(page)
-
-        # Clear metadata so browser shows our filename
-        writer.add_metadata({})
-
-        # Write merged PDF
-        with open(output_path, "wb") as f:
-            writer.write(f)
-
-        return True
-
-    finally:
-        # Clean up temp files
-        for temp_path in temp_files:
-            try:
-                os.unlink(temp_path)
-            except OSError:
-                pass
+    cache.write_processed_pdf(Path(output_path), _writer_bytes(writer))
+    return True
 
 
 def download_and_rotate_pdf(
@@ -812,10 +828,12 @@ def download_and_rotate_pdf(
 
     Returns:
         True if successful, False otherwise.
+
+    Raises:
+        OSError: The PDF could not be saved.
     """
-    from pypdf import PdfReader, PdfWriter
-    import tempfile
-    import os
+    from pypdf import PdfWriter
+    from zoa_ref import cache
 
     # Use cached download
     pdf_data = download_pdf(pdf_url)
@@ -827,37 +845,16 @@ def download_and_rotate_pdf(
     if rotation is None:
         rotation = detect_rotation_needed(pdf_data)
 
-    if not rotation:
-        # No rotation needed, strip metadata and save
-        clean_pdf = strip_pdf_metadata(pdf_data)
-        with open(output_path, "wb") as f:
-            f.write(clean_pdf)
-        return True
-
-    # Need to rotate - write to temp, read, rotate, write to output
-    temp_fd, temp_path = tempfile.mkstemp(suffix=".pdf", dir=get_temp_dir())
-    try:
-        with os.fdopen(temp_fd, "wb") as f:
-            f.write(pdf_data)
-
-        reader = PdfReader(temp_path)
+    if rotation:
         writer = PdfWriter()
-        for page in reader.pages:
-            page.rotate(rotation)
-            writer.add_page(page)
+        _append_pages(writer, pdf_data, rotation)
+        result = _writer_bytes(writer)
+    else:
+        # No rotation needed, only strip metadata
+        result = strip_pdf_metadata(pdf_data)
 
-        # Clear metadata so browser shows our filename
-        writer.add_metadata({})
-
-        with open(output_path, "wb") as f:
-            writer.write(f)
-
-        return True
-    finally:
-        try:
-            os.unlink(temp_path)
-        except OSError:
-            pass
+    cache.write_processed_pdf(Path(output_path), result)
+    return True
 
 
 def download_pdf(
@@ -881,7 +878,7 @@ def download_pdf(
     # Try cache first
     if use_cache:
         cached = cache.get_cached_chart_pdf_by_url(pdf_url)
-        if cached:
+        if cached and cache.is_pdf(cached):
             return cached
 
     # Download fresh
@@ -892,8 +889,11 @@ def download_pdf(
     except (OSError, http.client.HTTPException):
         return None
 
+    if not cache.is_pdf(pdf_data):
+        return None
+
     # Cache the result
-    if use_cache and pdf_data:
+    if use_cache:
         cache.cache_chart_pdf_by_url(pdf_url, pdf_data)
 
     return pdf_data

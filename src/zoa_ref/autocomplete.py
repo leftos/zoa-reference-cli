@@ -5,6 +5,7 @@ interface, with background prefetching of chart data for fast completions.
 """
 
 import threading
+import time
 from typing import TYPE_CHECKING, Iterator
 
 from prompt_toolkit.completion import Completer, Completion
@@ -74,6 +75,10 @@ FACILITY_CODES = [
 ]
 
 
+# How long a failed chart list fetch waits before completion tries it again
+CHART_RETRY_SECONDS = 60
+
+
 def _has_nav_file() -> bool:
     """Whether NAV.txt for the current cycle is on disk."""
     return (get_nasr_cache_path() / "NAV.txt").exists()
@@ -90,6 +95,9 @@ class ChartListCache:
         self._cache: dict[str, list[str]] = {}
         self._lock = threading.Lock()
         self._prefetch_thread: threading.Thread | None = None
+        self._retry_thread: threading.Thread | None = None
+        self._failed: dict[str, float] = {}
+        self._clock = time.monotonic
 
     def prefetch_airports(self, airports: set[str] | None = None) -> None:
         """Start background prefetch of chart lists for airports.
@@ -124,10 +132,11 @@ class ChartListCache:
 
             # Fetch from API
             try:
-                charts = fetch_charts_from_api(airport)
+                charts = fetch_charts_from_api(airport, quiet=True)
                 chart_names = [c.chart_name for c in charts]
                 if not chart_names:
                     # The fetch failed; storing it would hide the charts all cycle
+                    self._note_failure(airport)
                     continue
 
                 # Store in memory and disk cache
@@ -135,7 +144,26 @@ class ChartListCache:
                     self._cache[airport.upper()] = chart_names
                 cache_chart_list(airport, chart_names)
             except Exception:
-                pass  # Silently skip failed fetches
+                self._note_failure(airport)  # Tried again from get_charts
+
+    def _note_failure(self, airport: str) -> None:
+        """Remember when an airport's chart list could not be fetched."""
+        with self._lock:
+            self._failed[airport.upper()] = self._clock()
+
+    def _retry_if_due(self, airport: str) -> None:
+        """Fetch a failed airport again in the background, once it has waited."""
+        with self._lock:
+            failed_at = self._failed.get(airport)
+            if failed_at is None or self._clock() - failed_at < CHART_RETRY_SECONDS:
+                return
+            # Forgotten until this fetch fails too, so only one runs at a time
+            del self._failed[airport]
+
+        self._retry_thread = threading.Thread(
+            target=self._fetch_worker, args=([airport],), daemon=True
+        )
+        self._retry_thread.start()
 
     def get_charts(self, airport: str) -> list[str]:
         """Get chart names for an airport (thread-safe).
@@ -144,7 +172,8 @@ class ChartListCache:
             airport: Airport code
 
         Returns:
-            List of chart names, or empty list if not cached
+            List of chart names, or empty list if not cached. An airport whose
+            fetch failed is fetched again in the background, without waiting.
         """
         airport = airport.upper()
 
@@ -159,6 +188,7 @@ class ChartListCache:
                 self._cache[airport] = cached
             return cached
 
+        self._retry_if_due(airport)
         return []
 
     def has_airport(self, airport: str) -> bool:

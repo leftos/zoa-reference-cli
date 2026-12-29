@@ -26,8 +26,17 @@ CYCLE_DAYS = 28
 # --- Writing Files ---
 
 
-def write_whole(dest_file: Path, data: bytes) -> None:
-    """Write data to dest_file so that a cut file never takes its name."""
+def is_pdf(data: bytes) -> bool:
+    """Whether data is a PDF: its header is within the first 1024 bytes."""
+    return b"%PDF-" in data[:1024]
+
+
+def write_whole(dest_file: Path, data: bytes) -> bool:
+    """Write data to dest_file so that a cut file never takes its name.
+
+    Returns:
+        False if the file kept its old content because it could not be replaced
+    """
     part_file = dest_file.with_name(f"{dest_file.name}.{os.getpid()}.part")
     try:
         part_file.write_bytes(data)
@@ -38,8 +47,25 @@ def write_whole(dest_file: Path, data: bytes) -> None:
             # one that another process has open
             if not dest_file.exists():
                 raise
+            return False
+        return True
     finally:
         part_file.unlink(missing_ok=True)
+
+
+def write_processed_pdf(dest_file: Path, data: bytes) -> None:
+    """Save a PDF that is about to be opened, keeping it current.
+
+    A viewer that holds the file open stops Windows replacing it, so changed
+    content is then written in place.
+
+    Raises:
+        OSError: The file could not be written.
+    """
+    if write_whole(dest_file, data):
+        return
+    if dest_file.read_bytes() != data:
+        dest_file.write_bytes(data)
 
 
 # --- AIRAC Cycle Calculation ---
