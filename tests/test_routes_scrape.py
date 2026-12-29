@@ -52,6 +52,9 @@ def browser():
             try:
                 instance = p.chromium.launch()
             except PlaywrightError as exc:
+                # A CI run installs Chromium first, so there a failed launch is a failure.
+                if os.environ.get("CI"):
+                    raise
                 pytest.skip(f"Chromium is not installed: {exc}")
             yield instance
             instance.close()

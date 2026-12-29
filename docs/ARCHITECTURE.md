@@ -45,6 +45,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - **Unknown first argument means a chart query.** `ImplicitChartGroup.parse_args` in `cli_utils.py` rewrites any first argument that is not a registered command into `chart <args>` (and `OAK sop` into `sop OAK`), so a mistyped command runs a chart lookup instead of erroring.
 - **Charts-API code renames.** The FAA renamed the arrival chart code `STAR` to `STR`; `charts.py` maps it back at the API boundary (`tests/test_charts_chart_code.py` covers it). `approaches.py` takes STARs from CIFP and uses the charts API only for approach charts, so a STAR code rename can't reach it; its `chart_code == "IAP"` filter still could.
 - **CIFP fixed-column offsets.** `cifp.py` decodes 132-column ARINC 424 records by position; `tests/conftest.py` `make_cifp_line` builds test records column by column, and `tests/test_conftest_fixture.py` checks that fields land in the expected columns. A column change in the parser needs the fixture to agree.
+- **A release is published only after the tests pass.** `.github/workflows/release.yml` runs the suite on Windows, Linux and macOS, then builds, then publishes. Concurrency is set per job: a newer push cancels older tests and builds, never a publish, which deletes the `latest` release before creating it again. The build passes its commit to `build_exe.py` in `ZOA_BUILD_COMMIT`, and the bundle carries it in `BUILD_COMMIT` beside the executable.
 - **AIRAC cycle drives every download cache.** `nasr.py` and `cifp.py` key their downloads on `get_current_airac_cycle()` from `cache.py`; `tests/test_airac.py` pins the cycle computation (UTC date).
 - **Opened PDFs go through a stable link.** `commands.py` writes each processed chart or SOP PDF to `processed/<AIRAC>/` and opens it through `processed/current/<name>.pdf` (`link_stable_pdf` in `cache.py`, called via `_stable_path`), so its `file://` URL and browser history survive a cycle change. A new open path that skips `_stable_path` gets a URL that changes every cycle.
 - **Import cycle between `cli.py` and `interactive.py`.** Handlers in `interactive.py` import `main` from `cli.py` lazily inside each function, because `cli.py` imports `interactive_mode` at module level; a module-level import back would be circular.
@@ -56,6 +57,8 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 ## Test locations
 
 `pytest` with `testpaths = ["tests"]` and `test_*.py` files (`pyproject.toml`). New tests go in `tests/` as `test_<area>.py`.
+
+No test may download: an autouse fixture in `tests/conftest.py` fails one that tries, so the suite gives the same result on a fresh CI runner as on a machine with a filled cache. The `ksfo_cifp` fixture serves real KSFO records from `tests/data/cifp_ksfo.txt`, and `bearing_points` serves two fixed points.
 
 - `tests/test_cifp_*.py`: the CIFP parser in `src/zoa_ref/cifp.py` (altitude, continuation records, fix role, fly-over, geometry, missed approach, navaids, RF arcs, route type, terminators, waypoints), built from `make_cifp_line` in `tests/conftest.py`.
 - `tests/test_cifp_command.py`: the `cifp` command end to end, typed with spaces, dots and transitions, and its header line.
@@ -74,6 +77,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - `tests/test_shared_page.py`: that every lookup in `commands.py` closes the page it opened on the shared browser session, also when the fetch fails.
 - `tests/test_atis_command.py`: which ATIS fetch `atis all` and `atis <airport>` make, from both front ends.
 - `tests/test_terminal_escapes.py`: that the console title and terminal reset codes (`cli_utils.py`) go only to a terminal.
+- `tests/test_build_exe.py`: the commit `build_exe.py` records in a build's `BUILD_COMMIT` file.
 - `tests/test_install.py`: the root `install.py` (bin dir choice, source hash and install stamp, alias block upsert, the lock export and the `uv tool install` call), loaded by file path since it is not in the package.
 - `tests/test_input_nested_loops.py`: that importing `input.py` leaves asyncio unpatched and interactive startup patches it before any browser.
 - `tests/test_playwright_bootstrap.py`: when the downloaded Chromium counts as complete (`playwright_bootstrap.py`), and that only a browser session or interactive startup asks for it. Nothing is downloaded.

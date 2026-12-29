@@ -15,6 +15,8 @@ path_terminator == "PI" is a classical procedure turn.
 
 from __future__ import annotations
 
+import pytest
+
 from tests.conftest import make_cifp_line
 from zoa_ref.cifp import get_procedure_detail, parse_procedure_leg
 
@@ -65,6 +67,7 @@ def test_tf_leg_is_neither_hold_nor_pt():
     assert leg.is_procedure_turn is False
 
 
+@pytest.mark.usefixtures("ksfo_cifp")
 def test_sfo_ils_28l_has_hold_at_olymm():
     """SFO ILS 28L: OLYMM HM at the end is the missed-approach hold.
 

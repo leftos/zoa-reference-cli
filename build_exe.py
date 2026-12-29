@@ -12,10 +12,13 @@ under ~50 MB instead of ~500 MB.
 """
 
 import importlib.util
+import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 
@@ -40,39 +43,41 @@ def _platform_arch_slug() -> str:
     return f"{os_name}-{arch}"
 
 
-def main() -> int:
-    project_root = Path(__file__).parent
-    dist_dir = project_root / "dist"
-    build_dir = project_root / "build"
-    src_dir = project_root / "src"
-    slug = _platform_arch_slug()
-    binary_name = "zoa-reference-cli"
-    final_dir_name = f"{binary_name}-{slug}"
+def read_build_commit(environ: Mapping[str, str]) -> str | None:
+    """Return the commit ``ZOA_BUILD_COMMIT`` names, or None when it names none.
 
-    print(f"=== ZOA Reference CLI Build Script ({slug}) ===\n")
+    Raises:
+        ValueError: The variable holds anything but 40 lowercase hex characters.
+    """
+    commit = environ.get("ZOA_BUILD_COMMIT", "")
+    if not commit:
+        return None
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError(
+            f"ZOA_BUILD_COMMIT must be a full 40-character lowercase hex SHA, not {commit!r}"
+        )
+    return commit
 
-    # Step 1: Verify runtime deps are present.
-    print("[1/4] Checking dependencies...")
+
+def write_build_commit(folder: Path, commit: str) -> None:
+    """Record the commit a build was made from in ``folder/BUILD_COMMIT``."""
+    (folder / "BUILD_COMMIT").write_bytes(f"{commit}\n".encode("ascii"))
+
+
+def _missing_dependency() -> str | None:
+    """Return why the build can't start, or None when every dependency is present."""
     for package in ("click", "playwright", "pypdf", "prompt_toolkit"):
         if importlib.util.find_spec(package) is None:
-            print(f"Missing dependency: {package}")
-            print("Install with: uv pip install -e '.[build]'")
-            return 1
+            return f"Missing dependency: {package}\nInstall with: uv pip install -e '.[build]'"
 
     if importlib.util.find_spec("PyInstaller") is None:
-        print("PyInstaller not found. Install with: uv pip install -e '.[build]'")
-        return 1
+        return "PyInstaller not found. Install with: uv pip install -e '.[build]'"
 
-    # Step 2: Clean previous builds.
-    print("[2/4] Cleaning previous builds...")
-    if dist_dir.exists():
-        shutil.rmtree(dist_dir)
-    if build_dir.exists():
-        shutil.rmtree(build_dir)
+    return None
 
-    # Step 3: Generate PyInstaller entry script with multiprocessing support
-    # and run PyInstaller.
-    print("[3/4] Building executable with PyInstaller...")
+
+def _run_pyinstaller(project_root: Path, binary_name: str) -> int:
+    """Run PyInstaller on a generated entry script and return its exit code."""
     entry_script = project_root / "_zoa_entry.py"
     entry_script.write_text(
         '"""Entry point for PyInstaller build."""\n'
@@ -108,7 +113,7 @@ def main() -> int:
         "--hidden-import=prompt_toolkit",
         "--hidden-import=nest_asyncio",
         "--hidden-import=greenlet",
-        f"--paths={src_dir}",
+        f"--paths={project_root / 'src'}",
         str(entry_script),
     ]
 
@@ -117,13 +122,13 @@ def main() -> int:
     finally:
         entry_script.unlink(missing_ok=True)
 
-    if result.returncode != 0:
-        print("ERROR: PyInstaller failed")
-        return 1
+    return result.returncode
 
-    # Step 4: Rename dist/zoa-reference-cli ->
-    # dist/zoa-reference-cli-{platform}-{arch}, then report.
-    print("\n[4/4] Finalizing output...")
+
+def _finalize_output(
+    dist_dir: Path, binary_name: str, final_dir_name: str, commit: str | None
+) -> int:
+    """Rename the PyInstaller folder, record the commit in it and report."""
     built_dir = dist_dir / binary_name
     final_dir = dist_dir / final_dir_name
     if not built_dir.exists():
@@ -133,6 +138,8 @@ def main() -> int:
     if final_dir.exists():
         shutil.rmtree(final_dir)
     built_dir.rename(final_dir)
+    if commit is not None:
+        write_build_commit(final_dir, commit)
 
     exe_suffix = ".exe" if platform.system() == "Windows" else ""
     binary_path = final_dir / f"{binary_name}{exe_suffix}"
@@ -145,6 +152,51 @@ def main() -> int:
     print(f"\n   Test with: {binary_path} --help")
 
     return 0
+
+
+def main() -> int:
+    project_root = Path(__file__).parent
+    dist_dir = project_root / "dist"
+    build_dir = project_root / "build"
+    slug = _platform_arch_slug()
+    binary_name = "zoa-reference-cli"
+    final_dir_name = f"{binary_name}-{slug}"
+
+    print(f"=== ZOA Reference CLI Build Script ({slug}) ===\n")
+
+    try:
+        commit = read_build_commit(os.environ)
+    except ValueError as error:
+        print(f"ERROR: {error}")
+        return 1
+    if commit is None:
+        print("ZOA_BUILD_COMMIT is not set: this build has no commit recorded.")
+
+    # Step 1: Verify runtime deps are present.
+    print("[1/4] Checking dependencies...")
+    problem = _missing_dependency()
+    if problem is not None:
+        print(problem)
+        return 1
+
+    # Step 2: Clean previous builds.
+    print("[2/4] Cleaning previous builds...")
+    if dist_dir.exists():
+        shutil.rmtree(dist_dir)
+    if build_dir.exists():
+        shutil.rmtree(build_dir)
+
+    # Step 3: Generate PyInstaller entry script with multiprocessing support
+    # and run PyInstaller.
+    print("[3/4] Building executable with PyInstaller...")
+    if _run_pyinstaller(project_root, binary_name) != 0:
+        print("ERROR: PyInstaller failed")
+        return 1
+
+    # Step 4: Rename dist/zoa-reference-cli ->
+    # dist/zoa-reference-cli-{platform}-{arch}, then report.
+    print("\n[4/4] Finalizing output...")
+    return _finalize_output(dist_dir, binary_name, final_dir_name, commit)
 
 
 if __name__ == "__main__":

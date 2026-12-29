@@ -6,30 +6,24 @@ on:
     branches: [main]
   workflow_dispatch: {}
 
-concurrency:
-  group: release-latest
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
+# Concurrency is set per job, not for the workflow: a newer push may stop older tests and
+# builds, but cancelling a run mid-publish would leave no 'latest' release.
 jobs:
-  build:
-    name: Build (${{ matrix.artifact }})
+  test:
+    name: Test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            artifact: zoa-reference-cli-windows-x64
-            archive_ext: zip
-          - os: ubuntu-latest
-            artifact: zoa-reference-cli-linux-x64
-            archive_ext: tar.gz
-          - os: macos-latest
-            artifact: zoa-reference-cli-macos-arm64
-            archive_ext: tar.gz
+        os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: release-test-${{ matrix.os }}
+      cancel-in-progress: true
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.browsers
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
@@ -44,13 +38,56 @@ jobs:
       - name: Install Python 3.13
         run: uv python install 3.13
 
-      - name: Create venv and install build dependencies
-        run: |
-          uv venv
-          uv pip install -e ".[build]"
+      - name: Install locked dependencies
+        run: uv sync --locked
+
+      - name: Install Chromium
+        run: uv run --no-sync playwright install --with-deps chromium
+
+      - name: Run tests
+        run: uv run --no-sync pytest -rs
+
+  build:
+    name: Build (${{ matrix.artifact }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: zoa-reference-cli-windows-x64
+            archive_ext: zip
+          - os: ubuntu-latest
+            artifact: zoa-reference-cli-linux-x64
+            archive_ext: tar.gz
+          - os: macos-latest
+            artifact: zoa-reference-cli-macos-arm64
+            archive_ext: tar.gz
+    runs-on: ${{ matrix.os }}
+    concurrency:
+      group: release-build-${{ matrix.os }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57  # v8.0.0
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.13
+        run: uv python install 3.13
+
+      - name: Install locked build dependencies
+        run: uv sync --locked --extra build
 
       - name: Build standalone binary
-        run: uv run python build_exe.py
+        env:
+          ZOA_BUILD_COMMIT: ${{ github.sha }}
+        run: uv run --no-sync python build_exe.py
 
       - name: Archive build (Windows)
         if: runner.os == 'Windows'
@@ -77,6 +114,11 @@ jobs:
     name: Publish rolling release
     needs: build
     runs-on: ubuntu-latest
+    # A hung publish must not hold later ones for GitHub's six-hour default.
+    timeout-minutes: 20
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:

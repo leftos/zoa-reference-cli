@@ -9,6 +9,8 @@ heuristic the legacy code used.
 
 from __future__ import annotations
 
+import pytest
+
 from tests.conftest import make_cifp_line
 from zoa_ref.cifp import get_procedure_detail, parse_procedure_leg
 
@@ -47,11 +49,10 @@ def test_primary_record_with_blank_path_terminator_kept():
         assert leg.fix_identifier == "SCOLA"
 
 
+@pytest.mark.usefixtures("ksfo_cifp")
 def test_sfo_h28ry_has_sbas_authorization():
     """KSFO RNAV (RNP) Y 28R has 'W' continuation records — SBAS-authorized."""
     detail = get_procedure_detail("SFO", "RNAV Y 28R")
-    if detail is None:
-        detail = get_procedure_detail("SFO", "RNAV 28R Y")
     assert detail is not None
     assert detail.procedure_type == "APPROACH"
     assert detail.is_sbas_authorized is True
