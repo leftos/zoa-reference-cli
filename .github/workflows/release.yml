@@ -13,39 +13,8 @@ permissions:
 # builds, but cancelling a run mid-publish would leave no 'latest' release.
 jobs:
   test:
-    name: Test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    concurrency:
-      group: release-test-${{ matrix.os }}
-      cancel-in-progress: true
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.browsers
-    steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
-        with:
-          persist-credentials: false
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57  # v8.0.0
-        with:
-          enable-cache: true
-
-      - name: Install Python 3.13
-        run: uv python install 3.13
-
-      - name: Install locked dependencies
-        run: uv sync --locked
-
-      - name: Install Chromium
-        run: uv run --no-sync playwright install --with-deps chromium
-
-      - name: Run tests
-        run: uv run --no-sync pytest -rs
+    name: Test
+    uses: ./.github/workflows/test.yml  # zizmor: ignore[self-repository] a pull request can't prove the newer '$/' form
 
   build:
     name: Build (${{ matrix.artifact }})
