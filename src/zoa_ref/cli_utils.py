@@ -1027,9 +1027,11 @@ class ImplicitChartGroup(click.Group):
 
 
 def set_console_title(title: str) -> None:
-    """Set the console window title using ANSI escape codes."""
+    """Set the console window title using ANSI escape codes, on a terminal only."""
     import sys
 
+    if not sys.stdout.isatty():
+        return
     sys.stdout.write(f"\033]0;{title}\007")
     sys.stdout.flush()
 
@@ -1043,8 +1045,11 @@ def reset_terminal_state() -> None:
     sticky at the terminal level, so every focus change afterwards injects
     "\\e[O" / "\\e[I" into stdin and surfaces as literal "[O" at the prompt.
     Sending the disable code here clears that leftover state for the session.
+    Output that isn't a terminal gets nothing.
     """
     import sys
 
+    if not sys.stdout.isatty():
+        return
     sys.stdout.write("\033[?1004l")
     sys.stdout.flush()
