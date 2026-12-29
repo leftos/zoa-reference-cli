@@ -1,6 +1,7 @@
 """Display and formatting functions for CLI output."""
 
 from collections.abc import Set as AbstractSet
+from typing import Any
 
 import click
 
@@ -18,6 +19,8 @@ from .nct_routes import (
     Row,
     XferAnswer,
     XferQuery,
+    combine_chain,
+    handoff_symbol,
     matched_items,
     row_flow_names,
 )
@@ -584,14 +587,19 @@ def _xfer_classes(row: Row, answer: XferAnswer) -> str:
     return " ".join(answer.shown_classes[row["id"]]) or "All"
 
 
+def _with_symbol(sector: str) -> str:
+    """Return a receiving sector's name followed by its handoff symbol, when it has one."""
+    return f"{sector} {handoff_symbol(sector)}".rstrip()
+
+
 def _xfer_first_field(row: Row, query: XferQuery) -> str:
     """Return who a line names: the other sector, or both sides for the LOA's ZOA side."""
     if query.sector.casefold() != "zoa" and row["from"]:
-        return row["from"] if query.entry else row["to"]
+        return row["from"] if query.entry else _with_symbol(row["to"])
     if row["direction"] == "loa_departure":
         origin = row["from"] or "/".join(row["from_airports"])
-        return f"{origin} to {row['to']}".strip()
-    return f"{row['from']} to {row['to'] or 'first sector entered'}"
+        return f"{origin} to {_with_symbol(row['to'])}".strip()
+    return f"{row['from']} to {_with_symbol(row['to']) or 'first sector entered'}"
 
 
 def format_xfer_line(
@@ -643,6 +651,49 @@ def _display_xfer_mismatch(row: Row, mismatch: Mismatch) -> None:
         click.secho(f"  {line}", fg="yellow")
 
 
+def _display_xfer_chains(query: XferQuery, answer: XferAnswer) -> None:
+    """Print, once for each receiving sector that combines, the sectors it combines to."""
+    if query.entry:
+        return
+    for sector in dict.fromkeys(row["to"] for row in answer.rows):
+        chain = combine_chain(sector)
+        if chain:
+            click.echo(f"{sector} combines to {', then '.join(chain)}")
+
+
+def format_pacp_lines(query: XferQuery, answer: XferAnswer) -> list[str]:
+    """Format the P-ACP part of an answer.
+
+    Args:
+        query: What was asked, which says whether to print the entries or their count.
+        answer: What the lookup found.
+
+    Returns:
+        One line for each entry, or one line counting them, or none without entries.
+    """
+    if not answer.pacp:
+        return []
+    if query.pacp:
+        return [_format_pacp_entry(entry) for entry in answer.pacp]
+    count = len(answer.pacp)
+    pronoun = "it" if count == 1 else "them"
+    return [f"P-ACP: {count} may apply, add --pacp to read {pronoun}"]
+
+
+def _format_pacp_entry(entry: dict[str, Any]) -> str:
+    """Format one P-ACP entry with its sector, flows, letter and source."""
+    flows = "/".join(entry["flows"])
+    sector = f"{entry['sector']} ({flows})" if flows else entry["sector"]
+    source = f"SOP §{entry['section']} p{entry['page']}"
+    return f"P-ACP {sector} {entry['letter']}: {entry['text']} {source}"
+
+
+def _display_xfer_pacp(query: XferQuery, answer: XferAnswer) -> None:
+    """Print the P-ACP part of an answer."""
+    for line in format_pacp_lines(query, answer):
+        click.echo(line)
+
+
 def display_xfer(
     query: XferQuery, answer: XferAnswer, chosen: AbstractSet[str]
 ) -> None:
@@ -660,6 +711,8 @@ def display_xfer(
         click.echo(format_xfer_line(row, query, answer, chosen, class_width))
         for mismatch in answer.mismatches.get(row["id"], []):
             _display_xfer_mismatch(row, mismatch)
+    _display_xfer_chains(query, answer)
+    _display_xfer_pacp(query, answer)
     if not answer.rows:
         click.echo("No specific instructions: hand off en route at any altitude.")
     if not answer.matches_anywhere:

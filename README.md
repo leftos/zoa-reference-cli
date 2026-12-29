@@ -140,8 +140,11 @@ Look up the NCT SOP or LOA handoff row for a destination, fix, airway or complex
 zoa xfer morgan SFO J                # Morgan's exit row for jets to SFO
 zoa xfer cedar SFO --entry           # Rows into Cedar instead of out of it
 zoa xfer grove SJC J --flow SJCE     # Use the SJCE flow
+zoa xfer grove SJC J --pacp          # Print the P-ACP lines that may apply
 zoa xfer zoa SFO                     # The LOA's ZOA side
 ```
+
+Each line names the receiving sector and its handoff symbol. When that sector combines to others, a line below says to which, in order. The answer then counts the SOP's P-ACP lines that may apply; `--pacp` prints them.
 
 The sector is an NCT sector, or `zoa` for the LOA's ZOA side. The aircraft class is optional; without it every class prints. `--flow` can be repeated, and the values combine.
 
@@ -313,7 +316,7 @@ Available interactive commands:
 - `scratchpad <facility>` / `scratch <facility>` - Look up scratchpads
 - `approaches <airport> <star|fix>` / `apps` - Find approaches for STAR/fix
 - `descent <alt> <alt|nm>` / `des` - Descent calculator
-- `xfer <sector> <target> [class] [-f <flows>] [-e]` - Look up an NCT handoff row
+- `xfer <sector> <target> [class] [-f <flows>] [-e] [--pacp]` - Look up an NCT handoff row
 - `flow [flow...]` - Show or set the NCT flows (e.g., `flow SFOW OAKE`)
 - `vis` - Open airspace visualizer
 - `tdls [facility]` - Open TDLS

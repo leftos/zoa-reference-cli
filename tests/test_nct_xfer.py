@@ -18,6 +18,8 @@ from zoa_ref.nct_routes import (
     XferQuery,
     alternative_flows,
     applicable_rows,
+    combine_chain,
+    handoff_symbol,
     item_key,
     load_data,
     lookup,
@@ -32,7 +34,10 @@ SFOE = frozenset({"SFOE", "SMFS", "RNOS"})
 NO_ROW = "No specific instructions: hand off en route at any altitude."
 SPELLING_NOTE = "anywhere in the SOP or LOA: check the spelling."
 SFOW_FLOWS_LINE = "Flows: SFOW SMFS RNOS"
-CEDAR_LINE = "Cedar, 14,000, RV ALWYS/MOD, SOP §3-4 p22"
+CEDAR_LINE = "Cedar 2Z, 14,000, RV ALWYS/MOD, SOP §3-4 p22"
+CEDAR_CHAIN = "Cedar combines to Boulder"
+CEDAR_PACP = "P-ACP: 1 may apply, add --pacp to read it"
+CEDAR_OUTPUT = f"{CEDAR_LINE}\n{CEDAR_CHAIN}\n{CEDAR_PACP}\n{SFOW_FLOWS_LINE}\n"
 
 
 @pytest.fixture()
@@ -56,7 +61,7 @@ def _answer(
     chosen: frozenset[str] = SFOW,
     entry: bool = False,
 ) -> XferAnswer:
-    return lookup(XferQuery(sector, target, aircraft, entry), chosen)
+    return lookup(XferQuery(sector, target, aircraft, entry, False), chosen)
 
 
 def _ids(
@@ -85,14 +90,14 @@ def test_morgan_sfo_j_answers_the_cedar_row(run):
     assert _ids("morgan", "SFO", "J") == ["sop-p22-t0-r32"]
     result = run("morgan", "SFO", "J", "--flow", "SFOW")
     assert result.exit_code == 0
-    assert result.stdout == f"{CEDAR_LINE}\n{SFOW_FLOWS_LINE}\n"
+    assert result.stdout == CEDAR_OUTPUT
 
 
 def test_morgan_sfo_without_a_class_opens_lines_with_classes(run):
     ids = _ids("morgan", "SFO")
     assert ids.index("sop-p22-t0-r5") < ids.index("sop-p22-t0-r32")
     lines = run("morgan", "SFO", "--flow", "SFOW").stdout.splitlines()
-    assert "P T  Laguna, 12,000 or lower filed, RV OSI, SOP §3-4 p22" in lines
+    assert "P T  Laguna 2G, 12,000 or lower filed, RV OSI, SOP §3-4 p22" in lines
     assert f"T J  {CEDAR_LINE}" in lines
 
 
@@ -114,8 +119,10 @@ def test_grove_sjc_under_sjce_drops_the_complex_row_and_names_a_longer_item(run)
     assert _ids("grove", "SJC", "J", SJCE) == ["sop-p91-t0-r4", "sop-p91-t0-r6"]
     result = run("grove", "SJC", "J", "--flow", "SJCE")
     assert result.stdout == (
-        "Licke (SJCE), 2,000, RV to SJC 12R Localizer, HWD Departures Only, SOP §5-7 p91\n"
-        "Licke (SJCE), VFR SJC Arrivals, At or above 2,500, RV Tesla Plant, SOP §5-7 p91\n"
+        "Licke 1L (SJCE), 2,000, RV to SJC 12R Localizer, HWD Departures Only, SOP §5-7 p91\n"
+        "Licke 1L (SJCE), VFR SJC Arrivals, At or above 2,500, RV Tesla Plant, SOP §5-7 p91\n"
+        "Licke combines to Toga, then Morgan\n"
+        "P-ACP: 13 may apply, add --pacp to read them\n"
         "Flows: SFOW SJCE SMFS RNOS\n"
     )
 
@@ -136,11 +143,13 @@ def test_grove_sjc_under_sfow_warns_of_the_entry_table(run):
     assert "sop-p91-t0-r1" in _ids("grove", "SJC", "J")
     entry_info = _real_row("sop-p33-t1-r2")["info"]
     expected = (
-        "Toga, 6,000, RV at least 3 miles east of MABRY, HWD Departures Only, SOP §5-7 p91\n"
+        "Toga 1T, 6,000, RV at least 3 miles east of MABRY, HWD Departures Only, SOP §5-7 p91\n"
         "  Warning: the entry table disagrees on info:\n"
         "  Grove exit, SOP p91: RV at least 3 miles east of MABRY\n"
         f"  Toga entry, SOP p33: {entry_info}\n"
-        "Toga, VFR SJC Arrivals, At or above 3,500, RV RHV, SOP §5-7 p91\n"
+        "Toga 1T, VFR SJC Arrivals, At or above 3,500, RV RHV, SOP §5-7 p91\n"
+        "Toga combines to Morgan\n"
+        "P-ACP: 8 may apply, add --pacp to read them\n"
         f"{SFOW_FLOWS_LINE}\n"
     )
     assert run("grove", "SJC", "J", "--flow", "SFOW").stdout == expected
@@ -258,19 +267,19 @@ def test_all_row_answers(run):
     assert {"sop-p105-t0-r8", "sop-p105-t0-r9"} <= set(ids)
     lines = run("richmond", "XYZ", "--flow", "SFOW").stdout.splitlines()
     assert (
-        "P T J  Sunol, 11,000 or lower filed, RV 120° / requested altitude 12,000 or lower, "
+        "P T J  Sunol 3S, 11,000 or lower filed, RV 120° / requested altitude 12,000 or lower, "
         "SOP §6-3 p105" in lines
     )
-    assert "P T J  Cedar, All, 13,000-FL190, RV CEDES, SOP §6-3 p105" in lines
+    assert "P T J  Cedar 2Z, All, 13,000-FL190, RV CEDES, SOP §6-3 p105" in lines
 
 
 def test_catch_all_answers_for_uncovered_classes(run):
     woodside = run("woodside", "SCK", "--flow", "SFOW").stdout.splitlines()
-    assert woodside[0].startswith("P T  Toga, 3,000, ")
-    assert re.match(r"J +Sutro, 5,000, ", woodside[1])
+    assert woodside[0].startswith("P T  Toga 1T, 3,000, ")
+    assert re.match(r"J +Sutro 4U, 5,000, ", woodside[1])
     richmond = run("richmond", "AVE", "--flow", "SFOW").stdout.splitlines()
-    assert any(re.match(r"J +Sunol, ", line) for line in richmond)
-    assert not any(re.match(r"P T J +Sunol, ", line) for line in richmond)
+    assert any(re.match(r"J +Sunol 3S, ", line) for line in richmond)
+    assert not any(re.match(r"P T J +Sunol 3S, ", line) for line in richmond)
     assert "sop-p71-t0-r5" in _ids("woodside", "SCK", "J")
     assert "sop-p71-t0-r5" not in _ids("woodside", "SCK", "P")
 
@@ -283,7 +292,7 @@ def test_multi_word_target(run):
     assert SPELLING_NOTE not in result.stderr
     assert "sop-p91-t0-r3" in _ids("grove", "VFR SJC Arrivals")
     grove = run("grove", "VFR SJC Arrivals", "--flow", "SFOW").stdout
-    assert "Toga, At or above 3,500, RV RHV, SOP §5-7 p91" in grove
+    assert "Toga 1T, At or above 3,500, RV RHV, SOP §5-7 p91" in grove
 
 
 def test_dotted_tokens():
@@ -296,7 +305,7 @@ def test_dotted_tokens():
 def test_airport_finds_a_complex_name_without_cx(run):
     assert "sop-p27-t0-r3" in _ids("licke", "MRY", chosen=SFOE)
     stdout = run("licke", "MRY", "--flow", "SFOE").stdout
-    assert "Seca (SFOE), Monterey Runway 10, 7,000" in stdout
+    assert "Seca 1S (SFOE), Monterey Runway 10, 7,000" in stdout
 
 
 def test_warning_when_matched_by_qualifier(run):
@@ -306,9 +315,9 @@ def test_warning_when_matched_by_qualifier(run):
 
 def test_row_matched_by_qualifier_or_airport_names_its_destinations(run):
     morgan = run("morgan", "OAK", "J", "--flow", "SFOE").stdout.splitlines()
-    assert "Sunol (SFOE), EMZOH, Descend Via, OAK Only, SOP §3-4 p22" in morgan
+    assert "Sunol 3S (SFOE), EMZOH, Descend Via, OAK Only, SOP §3-4 p22" in morgan
     assert (
-        "Sunol (SFOE), PXN STAR, 10,000, Depart KARNN RV 320°, OAK Only, SOP §3-4 p22"
+        "Sunol 3S (SFOE), PXN STAR, 10,000, Depart KARNN RV 320°, OAK Only, SOP §3-4 p22"
         in morgan
     )
     airport = run("zoa", "SFO", "--entry", "--flow", "SFOW").stdout.splitlines()
@@ -319,7 +328,7 @@ def test_row_matched_by_qualifier_or_airport_names_its_destinations(run):
     )
     grove = run("grove", "HWD", "J", "--flow", "SFOW").stdout.splitlines()
     assert (
-        "Toga, San Jose CX, 6,000, RV at least 3 miles east of MABRY, "
+        "Toga 1T, San Jose CX, 6,000, RV at least 3 miles east of MABRY, "
         "HWD Departures Only, SOP §5-7 p91" in grove
     )
 
@@ -358,7 +367,7 @@ def test_complex_query_finds_a_name_without_cx(run):
     assert "sop-p27-t0-r3" in spelled
     for target in ("Monterey", "Monterey CX"):
         stdout = run("licke", target, "--flow", "SFOE").stdout
-        assert "Seca (SFOE), Monterey Runway 10, 7,000" in stdout
+        assert "Seca 1S (SFOE), Monterey Runway 10, 7,000" in stdout
     assert "Napa CX" not in run("licke", "Napa", "--flow", "SFOE").stdout
 
 
@@ -373,7 +382,7 @@ def test_interactive_dispatch_reaches_xfer(capsys: pytest.CaptureFixture[str]):
     handler, length, needs_context = INTERACTIVE_COMMANDS["xfer "]
     assert not needs_context
     handler("xfer morgan SFO J -f SFOW"[length:])
-    assert capsys.readouterr().out == f"{CEDAR_LINE}\n{SFOW_FLOWS_LINE}\n"
+    assert capsys.readouterr().out == CEDAR_OUTPUT
 
 
 def test_interactive_entry_flag(capsys: pytest.CaptureFixture[str]):
@@ -528,7 +537,7 @@ def test_cedar_sfo_entry_reads_the_entry_table(run):
 def test_grove_hwd_under_plain_sfoe_names_the_runway_flow(run):
     assert "sop-p98-t0-r0" in _ids("grove", "HWD", chosen=SFOE)
     lines = run("grove", "HWD", "--flow", "SFOE").stdout.splitlines()
-    assert any(line.startswith("P T J  Richmond (SFO10), 4,000") for line in lines)
+    assert any(line.startswith("P T J  Richmond 4R (SFO10), 4,000") for line in lines)
 
 
 def test_silver_sfo_has_no_row_and_no_spelling_note(run):
@@ -698,7 +707,7 @@ def test_interactive_handler_answers(capsys: pytest.CaptureFixture[str]):
     from zoa_ref.interactive import _handle_xfer_interactive
 
     _handle_xfer_interactive("morgan SFO J -f SFOW")
-    assert capsys.readouterr().out == f"{CEDAR_LINE}\n{SFOW_FLOWS_LINE}\n"
+    assert capsys.readouterr().out == CEDAR_OUTPUT
 
 
 @pytest.mark.parametrize("target", ["SNS", "KSNS", "OAR", "CVH", "WVI"])
@@ -738,3 +747,68 @@ def test_unknown_class_says_to_quote_a_target_of_two_words(run) -> None:
     assert unquoted.exit_code == 1
     assert '"San Jose"' in unquoted.stderr
     assert run("grove", "San Jose", "--flow", "SFOW").exit_code == 0
+
+
+def _chain_lines(stdout: str) -> list[str]:
+    return [line for line in stdout.splitlines() if " combines to " in line]
+
+
+def test_two_rows_of_one_receiver_print_its_chain_once(run):
+    stdout = run("grove", "SJC", "J", "--flow", "SJCE").stdout
+    assert _chain_lines(stdout) == ["Licke combines to Toga, then Morgan"]
+
+
+def test_a_receiver_at_its_chains_end_prints_no_chain(run):
+    stdout = run("licke", "SFO", "J", "--flow", "SFOW").stdout
+    assert stdout.startswith("Boulder 2B, ")
+    assert _chain_lines(stdout) == []
+
+
+def test_entry_names_senders_without_symbol_or_chain(run):
+    stdout = run("cedar", "SFO", "--entry", "--flow", "SFOW").stdout
+    assert any(line.startswith("T J  Morgan, 14,000") for line in stdout.splitlines())
+    assert _chain_lines(stdout) == []
+
+
+def test_zoa_arrival_names_the_receivers_symbol_and_chain(run):
+    stdout = run("zoa", "NUQ", "J", "--flow", "SFOW").stdout
+    assert " to Turlock 1Q" in stdout
+    assert "Turlock combines to Morgan" in _chain_lines(stdout)
+
+
+def test_first_sector_entered_has_neither_symbol_nor_chain(run):
+    stdout = run("zoa", "SFO", "--flow", "SFOW").stdout
+    assert "to first sector entered, " in stdout
+    assert not any("first sector" in line for line in _chain_lines(stdout))
+
+
+def test_every_combine_chain_ends_on_a_real_sector() -> None:
+    sectors = load_data()["sectors"]["nct"]
+    names = {sector["name"] for sector in sectors}
+    assert len(sectors) == 25
+    for sector in sectors:
+        chain = combine_chain(sector["name"])
+        assert set(chain) <= names
+        assert len(chain) == len(set(chain))
+        assert sector["name"] not in chain
+
+
+def test_combine_chain_and_symbol_of_a_name_that_is_no_sector() -> None:
+    assert combine_chain("nowhere") == []
+    assert handoff_symbol("nowhere") == ""
+    assert handoff_symbol("") == ""
+    assert combine_chain("licke") == ["Toga", "Morgan"]
+    assert handoff_symbol("LICKE") == "1L"
+
+
+def test_a_chain_that_repeats_a_name_stops_there(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    looped = [
+        {"name": "A", "symbol": "1A", "combines_to": "B"},
+        {"name": "B", "symbol": "1B", "combines_to": "A"},
+    ]
+    monkeypatch.setattr(
+        "zoa_ref.nct_routes.load_data", lambda: {"sectors": {"nct": looped}}
+    )
+    assert combine_chain("A") == ["B"]

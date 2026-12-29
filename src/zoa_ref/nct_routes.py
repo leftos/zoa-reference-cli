@@ -88,25 +88,30 @@ class RowConflicts(NamedTuple):
 
 
 class XferQuery(NamedTuple):
-    """What a controller asked: a sector, a destination or route, a class, a direction."""
+    """What a controller asked: a sector, a destination or route, a class, a direction.
+
+    ``pacp`` asks for the P-ACP lines in full rather than their count.
+    """
 
     sector: str
     target: str
     aircraft: str
     entry: bool
+    pacp: bool
 
 
 class XferAnswer(NamedTuple):
     """The rows answering a query, each row's disagreements and the classes each row answers for.
 
     A row with a blank class shows no classes. ``matches_anywhere`` tells whether any
-    row of the file names the target.
+    row of the file names the target. ``pacp`` holds the P-ACP entries that may apply.
     """
 
     rows: list[Row]
     mismatches: dict[str, list[Mismatch]]
     matches_anywhere: bool
     shown_classes: dict[str, list[str]]
+    pacp: list[dict[str, Any]]
 
 
 class _Target(NamedTuple):
@@ -116,6 +121,15 @@ class _Target(NamedTuple):
     queried_complex: str | None
     member_of: frozenset[str]
     complexes: dict[str, frozenset[str]]
+    aliases: dict[str, str]
+
+
+class _PacpTie(NamedTuple):
+    """What ties P-ACP lines to one answered row."""
+
+    sectors: frozenset[str]
+    row: Row
+    target_terms: frozenset[str]
     aliases: dict[str, str]
 
 
@@ -168,6 +182,7 @@ _EXCEPT_PREFIX = "except"
 _NOT_MATCH_TEXT_PREFIXES = (_EXCEPT_PREFIX, "excluding")
 _CATCH_ALL_PREFIX = "all others"
 _BARE_ALL = "all"
+_ROUTE_KINDS = frozenset({"star", "dp", "sid"})
 _LANDING_NCT = "landing nct"
 _COMPLEX_SUFFIX = " cx"
 _MATCH_DIRECT = 0
@@ -291,6 +306,14 @@ def has_class(row: Row, aircraft: str) -> bool:
     return class_key(aircraft) in {class_key(printed) for printed in row["aircraft"]}
 
 
+def _active_flows(chosen: AbstractSet[str]) -> set[str]:
+    """Return the flows that are on: plain SFOE also counts SFO10 and SFO19."""
+    active = set(chosen)
+    if "SFOE" in active and not active & _RUNWAY_FLOWS:
+        active |= _RUNWAY_FLOWS
+    return active
+
+
 def row_applies(row: Row, chosen: AbstractSet[str]) -> bool:
     """Tell whether both of a row's flow conditions hold.
 
@@ -302,9 +325,7 @@ def row_applies(row: Row, chosen: AbstractSet[str]) -> bool:
     Returns:
         True when ``table_flows`` and ``flows`` are each empty or name an active flow.
     """
-    active = set(chosen)
-    if "SFOE" in active and not active & _RUNWAY_FLOWS:
-        active |= _RUNWAY_FLOWS
+    active = _active_flows(chosen)
     return all(
         not conditions or not active.isdisjoint(conditions)
         for conditions in (row["table_flows"], row["flows"])
@@ -524,8 +545,8 @@ def lookup(query: XferQuery, chosen: AbstractSet[str]) -> XferAnswer:
 
     Returns:
         The rows that answer, in file order with catch-alls last, the disagreements worth warning of,
-        whether the target matches any row of the file under any flow, and the classes
-        each row answers for.
+        whether the target matches any row of the file under any flow, the classes
+        each row answers for and the P-ACP entries that may apply.
 
     Raises:
         UnknownSectorError: No row names the sector.
@@ -548,7 +569,148 @@ def lookup(query: XferQuery, chosen: AbstractSet[str]) -> XferAnswer:
         _worth_warning(rows, target, query.aircraft, chosen),
         _matches_anywhere(target),
         shown,
+        pacp_lines(rows, query, chosen),
     )
+
+
+def pacp_lines(
+    rows: Sequence[Row], query: XferQuery, chosen: AbstractSet[str]
+) -> list[dict[str, Any]]:
+    """Pick the P-ACP entries that may apply to an answer.
+
+    An entry counts when its flows, if it has any, include an active one, and for at
+    least one row its sector is the row's sender or receiver, or the sector asked about
+    for a row without a sender, and its text holds the row's other sector, the typed
+    target or one of the row's destination or route items that isn't a catch-all. Target
+    and items also count without a leading RV or a trailing STAR, DP or SID, and as the
+    complexes they stand for. Unlike rows, an OAKE or SJCE entry doesn't replace an
+    SFOW one.
+
+    Args:
+        rows: The answered rows.
+        query: What was asked.
+        chosen: The chosen flows, holding the parent of any specific flow.
+
+    Returns:
+        The entries as the file has them, each once, in file order.
+    """
+    active = _active_flows(chosen)
+    target = _resolve_target(query.target)
+    target_terms = _pacp_target_terms(target)
+    ties = [
+        _PacpTie(_pacp_row_sectors(row, query), row, target_terms, target.aliases)
+        for row in rows
+    ]
+    return [
+        entry
+        for entry in load_data()["pacp"]
+        if (not entry["flows"] or not active.isdisjoint(entry["flows"]))
+        and _pacp_names_a_row(entry, ties)
+    ]
+
+
+def _pacp_names_a_row(entry: dict[str, Any], ties: Sequence[_PacpTie]) -> bool:
+    """Tell whether a P-ACP entry's sector and text tie it to any of the rows."""
+    sector = entry["sector"].casefold()
+    text = entry["text"].casefold()
+    return any(
+        sector in tie.sectors
+        and any(
+            _holds(text, term)
+            for term in tie.target_terms | _pacp_row_terms(tie, sector)
+        )
+        for tie in ties
+    )
+
+
+def _pacp_row_sectors(row: Row, query: XferQuery) -> frozenset[str]:
+    """Return the casefolded sectors whose P-ACP lines a row can bring.
+
+    An airport-filed row has no sender, so out of an NCT sector it brings the lines
+    of the sector asked about.
+    """
+    names = [row["from"], row["to"]]
+    if not row["from"] and _reads_out_of_sector(query):
+        names.append(query.sector)
+    return frozenset(name.casefold() for name in names)
+
+
+def _pacp_row_terms(tie: _PacpTie, sector: str) -> frozenset[str]:
+    """Return the casefolded phrases a row itself adds for a line of one of its sectors."""
+    row = tie.row
+    others = {name.casefold() for name in (row["from"], row["to"]) if name}
+    items = [*row["dest_or_route"], *row["route"]]
+    named = (item for item in items if not _is_catch_all_item(item))
+    return frozenset(others - {sector}).union(
+        *(_pacp_item_terms(item, tie.aliases) for item in named)
+    )
+
+
+def _pacp_target_terms(target: _Target) -> frozenset[str]:
+    """Return the casefolded phrases that stand for the typed target."""
+    complexes = set(target.member_of)
+    if target.queried_complex is not None:
+        complexes.add(target.queried_complex)
+    named = {f"{key}{_COMPLEX_SUFFIX}" for key in complexes}
+    return frozenset(named).union(*(_pacp_spellings(name) for name in target.names))
+
+
+def _pacp_item_terms(item: str, aliases: dict[str, str]) -> set[str]:
+    """Return the phrases that stand for a row item: its spellings and an alias's complex."""
+    folded = item.casefold()
+    behind = {
+        f"{key}{_COMPLEX_SUFFIX}"
+        for alias, key in aliases.items()
+        if _holds(folded, alias)
+    }
+    return _pacp_spellings(item) | behind
+
+
+def _pacp_spellings(text: str) -> set[str]:
+    """Return a text casefolded, and without a leading RV and a trailing STAR, DP or SID."""
+    words = text.casefold().split()
+    bare = words[1:] if words[:1] == ["rv"] else words
+    if bare and bare[-1] in _ROUTE_KINDS:
+        bare = bare[:-1]
+    return {" ".join(words), " ".join(bare)} - {""}
+
+
+def _nct_sector(name: str) -> dict[str, Any] | None:
+    """Return the NCT sector of a name, ignoring case, or None."""
+    folded = name.casefold()
+    return next(
+        (s for s in load_data()["sectors"]["nct"] if s["name"].casefold() == folded),
+        None,
+    )
+
+
+def handoff_symbol(sector: str) -> str:
+    """Return the handoff symbol of an NCT sector, or blank for any other name."""
+    found = _nct_sector(sector)
+    return found["symbol"] if found else ""
+
+
+def combine_chain(sector: str) -> list[str]:
+    """List the sectors an NCT sector combines to, nearest first.
+
+    Args:
+        sector: A sector name.
+
+    Returns:
+        The later links of the chain, empty for a sector at its chain's end or a name
+        that is not an NCT sector. A chain that repeated a name stops there.
+    """
+    chain: list[str] = []
+    found = _nct_sector(sector)
+    seen = {sector.casefold()}
+    while found:
+        following = found["combines_to"]
+        found = _nct_sector(following)
+        if found is None or following.casefold() in seen:
+            break
+        seen.add(following.casefold())
+        chain.append(found["name"])
+    return chain
 
 
 def matched_items(row: Row, query: XferQuery) -> list[str]:
@@ -692,10 +854,15 @@ def _sector_reads(row: Row, sector: str, entry: bool) -> bool:
     return row["direction"] in directions and row[field].casefold() == sector
 
 
+def _reads_out_of_sector(query: XferQuery) -> bool:
+    """Tell whether a query reads the rows out of an NCT sector."""
+    return not query.entry and query.sector.casefold() != _ZOA_SECTOR
+
+
 def _airport_filed(context: _Lookup) -> list[Row]:
     """Return the airport-filed LOA rows a lookup out of a sector falls to."""
     query = context.query
-    if query.entry or query.sector.casefold() == _ZOA_SECTOR:
+    if not _reads_out_of_sector(query):
         return []
     return [
         row
@@ -836,10 +1003,13 @@ def _row_kind(row: Row, target: _Target, with_airports: bool) -> int | None:
 
 def _is_catch_all(row: Row) -> bool:
     """Tell whether an SOP row answers for whatever else its table doesn't name."""
-    return row["doc"] == "SOP" and any(
-        item_key(item) == _BARE_ALL or item_key(item).startswith(_CATCH_ALL_PREFIX)
-        for item in row["dest_or_route"]
-    )
+    return row["doc"] == "SOP" and any(map(_is_catch_all_item, row["dest_or_route"]))
+
+
+def _is_catch_all_item(item: str) -> bool:
+    """Tell whether an item stands for anything else rather than naming something."""
+    key = item_key(item)
+    return key == _BARE_ALL or key.startswith(_CATCH_ALL_PREFIX)
 
 
 def _is_excluded(row: Row, target: _Target, chosen: AbstractSet[str]) -> bool:

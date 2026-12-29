@@ -50,6 +50,7 @@ from .display import (
     display_scratchpad_facilities,
     display_scratchpads,
     display_xfer,
+    format_pacp_lines,
     format_xfer_line,
 )
 from .frequency import record_airport
@@ -1832,7 +1833,7 @@ def _show_flow_setting() -> bool:
 def _printed_answer(
     query: XferQuery, answer: XferAnswer, chosen: AbstractSet[str]
 ) -> list[tuple[object, ...]]:
-    """Return what an answer prints for each row, apart from padding, to compare two answers."""
+    """Return what an answer prints for its rows and P-ACP lines, apart from padding."""
     printed: list[tuple[object, ...]] = []
     for row in answer.rows:
         printed.append((format_xfer_line(row, query, answer, chosen, 0),))
@@ -1845,6 +1846,7 @@ def _printed_answer(
                     *(entry_row["to"], entry_row["page"], entry_row[field]),
                 )
             )
+    printed.append(tuple(format_pacp_lines(query, answer)))
     return printed
 
 
@@ -1874,22 +1876,16 @@ def _assumed_flow_notices(
     ]
 
 
-def do_xfer_lookup(
-    sector: str, target: str, aircraft: str, flow_arg: str | None, entry: bool
-) -> bool:
+def do_xfer_lookup(query: XferQuery, flow_arg: str | None) -> bool:
     """Look up an NCT handoff row and print the answer.
 
     Args:
-        sector: An NCT sector, or zoa for the LOA's ZOA side.
-        target: A destination, fix, airway or complex.
-        aircraft: An aircraft class, or blank for every class.
+        query: What was asked. The sector is an NCT sector, or zoa for the LOA's ZOA side.
         flow_arg: The flows to use. An area they don't name takes its stored or default flow.
-        entry: Read rows into the sector instead of out of it.
 
     Returns:
         False after printing an error, True after printing an answer.
     """
-    query = XferQuery(sector, target, aircraft, entry)
     try:
         chosen, notices, assumed = resolve_xfer_flows(flow_arg)
         answer = lookup(query, chosen)

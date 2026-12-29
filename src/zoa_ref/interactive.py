@@ -45,6 +45,7 @@ from .commands import (
 )
 from .descent import is_fix_identifier
 from .icao import CodesPage
+from .nct_routes import XferQuery
 from .input import (
     create_prompt_session,
     enable_nested_event_loops,
@@ -494,10 +495,10 @@ def _handle_mea_interactive(args: str) -> None:
 
 
 def _handle_xfer_interactive(args: str) -> None:
-    """Handle 'xfer <sector> <target> [class] [-f <flows>] [-e]' command in interactive mode."""
+    """Handle 'xfer <sector> <target> [class] [-f <flows>] [-e] [--pacp]' in interactive mode."""
     parsed = parse_interactive_args(
         args,
-        flag_defs={"entry": ("-e", "--entry")},
+        flag_defs={"entry": ("-e", "--entry"), "pacp": ("--pacp",)},
         option_defs={"flow": ("-f", "--flow")},
     )
     if not parsed.show_help and _refuse_unknown_options(parsed):
@@ -509,13 +510,14 @@ def _handle_xfer_interactive(args: str) -> None:
         return
 
     sector, target, *aircraft = parsed.positional
-    do_xfer_lookup(
+    query = XferQuery(
         sector,
         target,
         aircraft[0] if aircraft else "",
-        ",".join(parsed.option_values.get("flow", [])),
         parsed.flags.get("entry", False),
+        parsed.flags.get("pacp", False),
     )
+    do_xfer_lookup(query, ",".join(parsed.option_values.get("flow", [])))
 
 
 def _handle_flow_interactive(args: str) -> None:

@@ -171,7 +171,7 @@ INTERACTIVE_HELP_COMMANDS = [
     "Tools:",
     "  descent|des <arg1> <arg2>  - Descent calculator (altitudes or fixes)",
     "  mea <route> [-a <alt>]     - MEA/MOCA for route (alt in hundreds)",
-    "  xfer <sector> <target> [class] [-f <flows>] [-e] - NCT handoff row",
+    "  xfer <sector> <target> [class] [-f <flows>] [-e] [--pacp] - NCT handoff row",
     "  flow [flow...]            - Show or set the NCT flows (e.g., flow SFOW OAKE)",
     "Settings:",
     "  setbrowser [browser]      - Set preferred browser (e.g., setbrowser firefox)",
@@ -536,12 +536,14 @@ Look up an NCT handoff row by sector and destination or route.
     TARGET is a destination, fix, airway or complex.
     CLASS is an aircraft class such as J; without it every class prints.
     Flows come from "zoa flow" unless --flow names them.
+    The P-ACP lines that may apply are counted, and --pacp prints them.
 
     \b
     Examples:
       zoa xfer morgan SFO J
       zoa xfer cedar SFO --entry
       zoa xfer grove SJC J --flow SJCE
+      zoa xfer grove SJC J --pacp
       zoa xfer zoa SFO
 """,
     "flow": """

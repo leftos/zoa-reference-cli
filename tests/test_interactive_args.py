@@ -56,7 +56,7 @@ def test_xfer_uses_the_flow_in_every_form(
 ):
     _run(f"xfer grove SJC J {flow}")
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith("Licke (SJCE), 2,000, RV to SJC 12R Localizer")
+    assert lines[0].startswith("Licke 1L (SJCE), 2,000, RV to SJC 12R Localizer")
     assert lines[-1] == "Flows: SFOW SJCE SMFS RNOS"
 
 

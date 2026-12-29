@@ -16,7 +16,7 @@ from prompt_toolkit.document import Document
 from zoa_ref.autocomplete import ZoaCompleter
 from zoa_ref.commands import do_flow, do_xfer_lookup, resolve_xfer_flows
 from zoa_ref.flow_setting import FlowSettingError, describe_age, load_flow_setting
-from zoa_ref.nct_routes import DEFAULT_FLOWS, FLOW_ORDER, FlowError, lookup
+from zoa_ref.nct_routes import DEFAULT_FLOWS, FLOW_ORDER, FlowError, XferQuery, lookup
 
 NOW = datetime(2026, 3, 10, 18, 0, tzinfo=timezone.utc)
 STORED = frozenset({"SFOW", "OAKE", "SMFS", "RNOS"})
@@ -387,7 +387,7 @@ def test_xfer_looks_up_again_only_for_assumed_areas(
         "zoa_ref.commands.lookup",
         lambda query, chosen: (looked_up.append(chosen), lookup(query, chosen))[1],
     )
-    assert do_xfer_lookup("elkhorn", "SAC", "", typed, False)
+    assert do_xfer_lookup(XferQuery("elkhorn", "SAC", "", False, False), typed)
     assert len(looked_up) == count
 
 

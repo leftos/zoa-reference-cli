@@ -51,6 +51,7 @@ from .commands import (
 from .descent import is_fix_identifier
 from .distance import compute_bearing, compute_distance
 from .interactive import interactive_mode
+from .nct_routes import XferQuery
 from .playwright_bootstrap import ensure_chromium_installed
 
 
@@ -371,8 +372,18 @@ def mea(route: tuple[str, ...], altitude: int | None):
     is_flag=True,
     help="Rows into the sector instead of out of it",
 )
-def xfer(sector: str, target: str, aircraft: str, flow: tuple[str, ...], entry: bool):
-    if not do_xfer_lookup(sector, target, aircraft, ",".join(flow), entry):
+@click.option("--pacp", is_flag=True, help="Print the P-ACP lines that may apply")
+def xfer(
+    sector: str,
+    target: str,
+    aircraft: str,
+    *,
+    flow: tuple[str, ...],
+    entry: bool,
+    pacp: bool,
+):
+    query = XferQuery(sector, target, aircraft, entry, pacp)
+    if not do_xfer_lookup(query, ",".join(flow)):
         raise SystemExit(1)
 
 

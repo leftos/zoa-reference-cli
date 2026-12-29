@@ -27,7 +27,7 @@ The rule that shapes it: command logic lives once in `commands.py`, and both the
 | Change how NCT handoff data is drafted from the PDFs | `tools/extract_nct_routes.py` (`capture_pdf`, then `normalize`) → `tests/test_extract_nct_routes.py` → `tests/fixtures/nct_extract/` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
 | Correct a value in the NCT data, or review a new SOP or LOA version | `tools/nct_corrections.json` → `tools/apply_nct_review.py` → `src/zoa_ref/data/nct_routes.json` → `tests/test_nct_routes_data.py` | [`plans/nct-data-rulings.md`](plans/nct-data-rulings.md) |
 | Change which NCT rows apply under a flow, or how conflicts are judged | `src/zoa_ref/nct_routes.py` → `tests/test_nct_routes.py` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
-| Change what `zoa xfer` answers or how it prints | `src/zoa_ref/nct_routes.py` (`lookup`) → `src/zoa_ref/display.py` (`format_xfer_line`, `display_xfer`) → `src/zoa_ref/commands.py` (`do_xfer_lookup`, `_printed_answer`) → the five command registries → `tests/test_nct_xfer.py` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
+| Change what `zoa xfer` answers or how it prints | `src/zoa_ref/nct_routes.py` (`lookup`) → `src/zoa_ref/display.py` (`format_xfer_line`, `display_xfer`) → `src/zoa_ref/commands.py` (`do_xfer_lookup`, `_printed_answer`) → the five command registries → `tests/test_nct_xfer.py`, `tests/test_nct_pacp.py` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
 | Change how the NCT flows are stored, shown or set (`zoa flow`) | `src/zoa_ref/flow_setting.py` → `src/zoa_ref/commands.py` (`do_flow`, `resolve_xfer_flows`) → `tests/test_flow_setting.py`, `tests/test_flow_setting_lock.py` | none |
 | Regenerate the NCT errata list | `tools/check_nct_reciprocals.py` → `tools/nct_errata_known.md` (the hand-found items) → `docs/nct-errata.md` (generated) → `tests/test_check_nct_reciprocals.py` | [`nct-errata.md`](nct-errata.md) |
 
@@ -71,7 +71,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - **The flows file is read and replaced under one lock.** Every read and replace of `nct_flows.json` goes through `flow_setting.py`, which holds an operating-system lock on `nct_flows.lock`, since several copies of `zoa` can run at once.
 
   A change holds the lock from its read to its replace (`change_flow_setting`); a lookup reads without it when it can't be had (`load_flow_setting`).
-- **`_printed_answer` repeats what `display.py` prints.** A lookup names an assumed area only when another flow there changes the printed answer, which `_printed_answer` in `commands.py` judges from `format_xfer_line` and the mismatch fields.
+- **`_printed_answer` repeats what `display.py` prints.** A lookup names an assumed area only when another flow there changes the printed answer, which `_printed_answer` in `commands.py` judges from `format_xfer_line`, the mismatch fields and `format_pacp_lines`.
 
   A change to what `_display_xfer_mismatch` or `display_xfer` prints needs the same change there.
 - **Unknown first argument means a chart query.** `ImplicitChartGroup.parse_args` in `cli_utils.py` rewrites any first argument that is not a registered command into `chart <args>` (and `OAK sop` into `sop OAK`), so a mistyped command runs a chart lookup instead of erroring.
@@ -104,6 +104,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - `tests/test_extract_nct_routes.py`: the dev-only `tools/extract_nct_routes.py`, loaded by file path, fed saved page captures from `tests/fixtures/nct_extract/` so it needs neither the PDFs nor `pdfplumber`.
 - `tests/test_apply_nct_review.py`: the corrections applier and its guards, on small synthetic drafts.
 - `tests/test_nct_routes_data.py`: the committed `src/zoa_ref/data/nct_routes.json` against the owner's rulings and values typed from the pages.
+- `tests/test_nct_pacp.py`: which P-ACP lines an `xfer` answer counts, and how `--pacp` prints them.
 - `tests/test_nct_routes.py`: the core in `nct_routes.py` (which rows apply under each flow set, specific-flow displacement, reciprocals and conflicts).
 - `tests/test_nct_xfer.py`: `zoa xfer`: target matching, catch-all and airport-filed rows, flow assumption, and the output lines.
 - `tests/test_flow_setting.py`: the stored flows in `flow_setting.py`, the `flow` command and the flow notices of `xfer`. The `nct_flows_file` fixture in `tests/conftest.py` keeps every test away from the real setting.
