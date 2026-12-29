@@ -45,8 +45,8 @@ class FakeResponse:
 
 @pytest.fixture(autouse=True)
 def cache_dir(monkeypatch, tmp_path):
-    """Keep every cache write inside the test's own folder."""
-    folder = tmp_path / "cache"
+    """Keep every cache write inside the folder conftest gives the procedure PDFs."""
+    folder = tmp_path / "zoa-ref"
     monkeypatch.setattr(cache, "CACHE_DIR", folder)
     return folder
 

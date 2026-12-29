@@ -144,6 +144,40 @@ zoa mea V244                     # The whole airway, both directions
 
 Only the MEA decides whether an altitude is SAFE. A crossing altitude above yours gets its own warning.
 
+### NCT Handoff Lookup
+
+Look up the NCT SOP or LOA handoff row for a destination, fix, airway or complex:
+
+```bash
+zoa xfer morgan SFO J                # Morgan's exit row for jets to SFO
+zoa xfer cedar SFO --entry           # Rows into Cedar instead of out of it
+zoa xfer grove SJC J --flow SJCE     # Use the SJCE flow
+zoa xfer grove SJC J --pacp          # Print the P-ACP lines that may apply
+zoa xfer zoa SFO                     # The LOA's ZOA side
+```
+
+Each line names the receiving sector and its handoff symbol. When that sector combines to others, a line below says to which, in order. The answer then counts the SOP's P-ACP lines that may apply; `--pacp` prints them.
+
+The sector is an NCT sector, or `zoa` for the LOA's ZOA side. The aircraft class is optional; without it every class prints. `--flow` can be repeated, and the values combine.
+
+A lookup takes each area's flows (Bay, Sacramento, Reno) from `--flow`, then from the flows stored with `zoa flow`, then from the defaults SFOW, SMFS and RNOS. With nothing typed or stored it says on stderr that it assumes the defaults.
+
+Otherwise it names an area that took its default only when another flow there would change the answer, and names stored flows set more than 12 hours ago with their age.
+
+The answers come from data reviewed from one version of the NCT SOP and the NCT-ZOA LOA. When `zoa sop` has downloaded either document and the newest cycle's copy differs from the reviewed one, a line on stderr says so. `zoa xfer` never downloads a document, and with no readable copy it says nothing.
+
+### NCT Flows
+
+Show or set the flows that `zoa xfer` uses:
+
+```bash
+zoa flow                  # Show the flows, their age and which are assumed
+zoa flow SFOW OAKE        # Set the Bay flows
+zoa flow SMFN             # Set Sacramento
+```
+
+The flows are SFOW, SFOE, SFO10, SFO19, OAKE or SJCE for the Bay, SMFS or SMFN for Sacramento and RNOS or RNON for Reno. Only the areas you name are stored, each with the time it was set; naming a Bay flow replaces the whole Bay choice. The setting is kept in `~/.zoa-ref/nct_flows.json`.
+
 ### Airline Lookup
 
 Search for airlines by ICAO code, telephony, or name:
@@ -275,7 +309,8 @@ zoa --playwright         # Use managed Playwright browser with tab reuse
 In interactive mode:
 - The browser stays open between queries for faster lookups
 - ICAO code lookups use a persistent background page for instant results
-- All commands work without the `zoa` prefix
+- All commands work without the `zoa` prefix; a leading `zoa` is dropped, except before `sop` and `proc`, where it names the ZOA facility
+- An option's value can be the next word or attached (`--flow=SFOE`, `-fSFOE`); `xfer` and `flow` refuse options they don't know
 - `--playwright` mode reuses browser tabs for charts (avoids tab accumulation)
 
 Available interactive commands:
@@ -295,6 +330,8 @@ Available interactive commands:
 - `scratchpad <facility>` / `scratch <facility>` - Look up scratchpads
 - `approaches <airport> <star|fix>` / `apps` - Find approaches for STAR/fix
 - `descent <alt> <alt|nm>` / `des` - Descent calculator
+- `xfer <sector> <target> [class] [-f <flows>] [-e] [--pacp]` - Look up an NCT handoff row
+- `flow [flow...]` - Show or set the NCT flows (e.g., `flow SFOW OAKE`)
 - `vis` - Open airspace visualizer
 - `tdls [facility]` - Open TDLS
 - `strips [facility]` - Open flight strips
@@ -329,6 +366,11 @@ Available interactive commands:
 ### Position Command
 - `--browser` - Open browser instead of CLI display
 - `--no-cache` - Bypass cache and fetch fresh data
+
+### Xfer Command
+- `-f, --flow FLOWS` - Flows to use, such as `SFOW,SMFN`; repeatable
+- `-e, --entry` - Rows into the sector instead of out of it
+- `--pacp` - Print the P-ACP lines that may apply instead of only their count
 
 ### Scratchpad Command
 - `--list` - List available facilities

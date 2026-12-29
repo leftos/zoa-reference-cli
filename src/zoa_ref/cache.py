@@ -9,6 +9,7 @@ invalidate when a new cycle begins.
 """
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -16,6 +17,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from zoa_ref.config import CACHE_DIR
+
+logger = logging.getLogger(__name__)
 
 # AIRAC epoch: Cycle 2501 effective date
 # All AIRAC cycles can be calculated from this reference point
@@ -373,6 +376,11 @@ def cache_headings(uuid: str, headings: list[dict], airac: str) -> None:
 # --- Procedure PDF Caching (AIRAC-aware) ---
 
 
+def get_procedure_pdfs_dir() -> Path:
+    """Get the folder that holds the cached procedure PDFs, one folder per cycle."""
+    return CACHE_DIR / "procedures" / "pdfs"
+
+
 def get_procedure_pdf_cache_path(uuid: str, airac: str) -> Path:
     """Get the cache path for a procedure PDF.
 
@@ -384,7 +392,7 @@ def get_procedure_pdf_cache_path(uuid: str, airac: str) -> Path:
         Path to the cached PDF file
     """
     safe_uuid = uuid.replace("/", "_").replace("\\", "_")
-    return CACHE_DIR / "procedures" / "pdfs" / airac / f"{safe_uuid}.pdf"
+    return get_procedure_pdfs_dir() / airac / f"{safe_uuid}.pdf"
 
 
 def get_cached_procedure_pdf(uuid: str, airac: str) -> bytes | None:
@@ -403,6 +411,36 @@ def get_cached_procedure_pdf(uuid: str, airac: str) -> bytes | None:
             return cache_path.read_bytes()
         except OSError:
             return None
+    return None
+
+
+def get_newest_procedure_pdf(uuid: str) -> bytes | None:
+    """Retrieve a procedure PDF's copy from the newest AIRAC cycle that cached it.
+
+    Args:
+        uuid: Procedure UUID
+
+    Returns:
+        PDF bytes, or None if no cycle holds a copy or the newest one is empty or
+        can't be read
+    """
+    try:
+        cycles = sorted(
+            (
+                folder.name
+                for folder in get_procedure_pdfs_dir().iterdir()
+                if re.fullmatch(r"[0-9]{4}", folder.name)
+            ),
+            reverse=True,
+        )
+        for cycle in cycles:
+            cache_path = get_procedure_pdf_cache_path(uuid, cycle)
+            if cache_path.exists():
+                return cache_path.read_bytes() or None
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        logger.debug("Can't read the cached copy of procedure %s: %s", uuid, error)
     return None
 
 

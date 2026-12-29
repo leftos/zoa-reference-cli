@@ -1,5 +1,7 @@
 """CLI interface for ZOA Reference Tool lookups."""
 
+import io
+import sys
 import webbrowser
 
 import click
@@ -43,10 +45,20 @@ from .commands import (
     do_cifp_lookup,
     do_uses_lookup,
     do_vatsim_radar,
+    do_xfer_lookup,
+    do_flow,
 )
 from .descent import is_fix_identifier
 from .distance import compute_bearing, compute_distance
 from .interactive import interactive_mode
+from .nct_routes import XferQuery
+
+
+def _use_utf8_output() -> None:
+    """Write UTF-8 to a pipe too, since NCT rows print arrows a legacy code page can't."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
 
 
 @click.group(cls=ImplicitChartGroup, invoke_without_command=True)
@@ -75,6 +87,8 @@ def main(ctx, playwright: bool):
 
         zoa --playwright         - Interactive mode with managed browser
     """
+    _use_utf8_output()
+
     # Set console title
     set_console_title("ZOA Ref CLI")
 
@@ -339,6 +353,39 @@ def apps(airport: str, star_or_fix: str, runways: tuple[str, ...]):
 )
 def mea(route: tuple[str, ...], altitude: int | None):
     do_mea_lookup(" ".join(route), altitude)
+
+
+@main.command(help=COMMAND_HELP["xfer"].strip())
+@click.argument("sector")
+@click.argument("target")
+@click.argument("aircraft", required=False, default="")
+@click.option("--flow", "-f", multiple=True, help="Flows to use, such as SFOW,SMFN")
+@click.option(
+    "--entry",
+    "-e",
+    is_flag=True,
+    help="Rows into the sector instead of out of it",
+)
+@click.option("--pacp", is_flag=True, help="Print the P-ACP lines that may apply")
+def xfer(
+    sector: str,
+    target: str,
+    aircraft: str,
+    *,
+    flow: tuple[str, ...],
+    entry: bool,
+    pacp: bool,
+):
+    query = XferQuery(sector, target, aircraft, entry, pacp)
+    if not do_xfer_lookup(query, ",".join(flow)):
+        raise SystemExit(1)
+
+
+@main.command(help=COMMAND_HELP["flow"].strip())
+@click.argument("flows", nargs=-1)
+def flow(flows: tuple[str, ...]):
+    if not do_flow(" ".join(flows)):
+        raise SystemExit(1)
 
 
 @main.command(help=COMMAND_HELP["cifp"].strip())
