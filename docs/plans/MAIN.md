@@ -31,9 +31,6 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 
 ## Backlog
 
-- [ ] **Forget a failed CIFP load instead of keeping it for the session.** One dropped CIFP download makes fixes, airports and procedures look unknown until an interactive session restarts, because the `lru_cache`d loaders keep the empty result: `waypoints.py` (three loaders), `cifp.py` (`get_navaids` and the other cached readers) and `get_airway` in `airways.py`, which also keeps an airway built without its navaids. Chart-name completion has the same fault: `ChartListCache` fetches each airport once, at startup.
-
-  `_load_navaid_data` in `nasr.py` shows the rule to follow: keep only a good load, and try a failed one again after a minute or once the file exists. Found by review of the dropped-download fix.
 - [ ] **Keep only whole, real PDFs in the chart and SOP caches.** The processed copies are still written straight to their final path (`open_procedure_pdf` in `commands.py`, `download_and_merge_pdfs` and `download_and_rotate_pdf` in `charts.py`), so a full disk ends in a traceback and leaves a cut PDF.
 
   `download_pdf` in `charts.py` and `_download_pdf` in `procedures.py` also cache any reply for the whole cycle, an HTML error page included: check for a PDF first. Found by review of the dropped-download fix.

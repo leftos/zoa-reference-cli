@@ -48,7 +48,9 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - **AIRAC cycle drives every download cache.** `nasr.py` and `cifp.py` key their downloads on `get_current_airac_cycle()` from `cache.py`; `tests/test_airac.py` pins the cycle computation (UTC date).
 - **`lru_cache` keeps a failed load for the session.** A loader behind it that answers a failure with an empty result serves that result until the process exits, unless it says otherwise.
 
-  `_load_navaid_data` in `nasr.py` is the pattern: an empty load is not kept, answers for `NAVAID_RETRY_SECONDS` or until `NAV.txt` is on disk, and is then tried again. After a failure `ZoaCompleter` asks again only while `NAV.txt` is on disk, so a keystroke never starts a second download, and an empty chart list is never cached.
+  The CIFP loaders (`cifp.py`, `waypoints.py`, `get_airway`) ask `ensure_cifp_data` first and cache only the part that reads its file, keyed by path, so nothing is kept without a file. After a failed download `ensure_cifp_data` waits `CIFP_RETRY_SECONDS` before the next try and says so.
+
+  `_load_navaid_data` in `nasr.py` follows the same rule: an empty load is not kept, answers for `NAVAID_RETRY_SECONDS` or until `NAV.txt` is on disk, and is then tried again. After a failure `ZoaCompleter` asks again only while `NAV.txt` is on disk, so a keystroke never starts a second download, and an empty chart list is never cached.
 - **A downloaded file is cached through `write_whole`.** The NASR, CIFP and PDF cache writers use it (`cache.py`), so a dropped download or a full disk leaves no cut file under the real name for a later run to trust.
 - **Opened PDFs go through a stable link.** `commands.py` writes each processed chart or SOP PDF to `processed/<AIRAC>/` and opens it through `processed/current/<name>.pdf` (`link_stable_pdf` in `cache.py`, called via `_stable_path`), so its `file://` URL and browser history survive a cycle change. A new open path that skips `_stable_path` gets a URL that changes every cycle.
 - **Import cycle between `cli.py` and `interactive.py`.** Handlers in `interactive.py` import `main` from `cli.py` lazily inside each function, because `cli.py` imports `interactive_mode` at module level; a module-level import back would be circular.
@@ -69,6 +71,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - `tests/test_nasr_download.py`: that a dropped or failed NASR download is reported and leaves no cut file.
 - `tests/test_dropped_downloads.py`: that a METAR, chart, PDF or CIFP download that drops or can't be saved, or a NASR folder that can't be created, is reported without a traceback, and that the CIFP and PDF cache writers leave no cut file.
 - `tests/test_completion_after_failure.py`: when a failed navaid load is tried again (`nasr.py`), that tab completion starts no second download, and that an empty chart list is not cached.
+- `tests/test_cifp_after_failure.py`: that no CIFP loader keeps a failed load, when a failed download is tried again, and what a lookup says meanwhile.
 - `tests/test_airways.py`: CIFP airway parsing in `airways.py`, its split into continuous segments, and the `airway` output in `display.py`.
 - `tests/test_mea.py`, `tests/test_mea_route.py`, `tests/test_mea_display.py`: which segment and direction each MEA belongs to, how a typed route is read, and the SAFE, WARNING and INCOMPLETE verdicts.
 - `tests/test_mea_fixes.py`: which leg and direction show a crossing or reception altitude.

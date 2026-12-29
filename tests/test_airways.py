@@ -38,14 +38,15 @@ def v108(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     cifp_file = tmp_path / "FAACIFP18"
     cifp_file.write_text("\n".join(V108_RECORDS) + "\n", encoding="latin-1")
     monkeypatch.setattr(airways, "ensure_cifp_data", lambda: cifp_file)
-    airways.get_airway.cache_clear()
+    monkeypatch.setattr("zoa_ref.waypoints.coordinate_sources_loaded", tuple)
+    airways._build_airway.cache_clear()
 
     def place(step: float) -> None:
         coords = {name: WaypointInfo(name, None, 38.0, -122.0 + step * i, "FIX") for i, name in enumerate(V108_FIXES)}
         monkeypatch.setattr("zoa_ref.waypoints.get_point_coordinates", coords.get)
 
     yield place
-    airways.get_airway.cache_clear()
+    airways._build_airway.cache_clear()
 
 
 def test_parse_airway_record_reads_end_of_continuous_airway():

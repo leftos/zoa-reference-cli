@@ -7,6 +7,7 @@ including the sequence of fixes/waypoints that make up each airway.
 import re
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 from typing import NamedTuple
 
 from zoa_ref.cifp import ensure_cifp_data
@@ -223,7 +224,6 @@ def _compute_direction_and_should_reverse(
     return f"{start_dir} to {end_dir}", should_reverse
 
 
-@lru_cache(maxsize=128)
 def get_airway(airway_id: str) -> AirwayInfo | None:
     """Get all fixes for a specific airway.
 
@@ -233,11 +233,24 @@ def get_airway(airway_id: str) -> AirwayInfo | None:
     Returns:
         AirwayInfo with ordered fixes, or None if not found
     """
-    from zoa_ref.waypoints import get_point_coordinates
+    from zoa_ref.waypoints import coordinate_sources_loaded
 
     cifp_path = ensure_cifp_data()
     if not cifp_path:
         return None
+    return _build_airway(cifp_path, airway_id, coordinate_sources_loaded())
+
+
+@lru_cache(maxsize=128)
+def _build_airway(
+    cifp_path: Path, airway_id: str, sources: tuple[bool, ...]
+) -> AirwayInfo | None:
+    """Build an airway from a CIFP file.
+
+    sources is only part of the cache key: an airway built while a coordinate
+    source had no data lacks its coordinates, and is built again once it has.
+    """
+    from zoa_ref.waypoints import get_point_coordinates
 
     # Normalize airway ID
     airway_id = airway_id.upper().strip()

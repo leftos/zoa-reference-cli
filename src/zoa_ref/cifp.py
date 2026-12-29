@@ -11,6 +11,7 @@ CIFP data is downloaded once per AIRAC cycle and cached locally.
 import http.client
 import io
 import re
+import time
 import urllib.request
 import zipfile
 import zlib
@@ -24,6 +25,14 @@ from zoa_ref.cache import get_current_airac_cycle, write_whole, CACHE_DIR
 CIFP_BASE_URL = "https://aeronav.faa.gov/Upload_313-d/cifp/"
 CIFP_TIMEOUT = 60  # seconds for download
 USER_AGENT = "ZOA-Reference-CLI/1.0"
+CIFP_RETRY_SECONDS = 60  # how long a failed download answers before the next try
+CIFP_QUIET_SECONDS = 2  # lookups this close together belong to one command
+
+CIFP_UNAVAILABLE = (
+    "CIFP data is unavailable: the download failed less than a minute ago."
+)
+
+_monotonic = time.monotonic
 
 
 # --- Data Classes ---
@@ -362,10 +371,25 @@ def get_cifp_cache_path() -> Path:
     return CACHE_DIR / "cifp" / f"FAACIFP18-{cycle_id}"
 
 
+@dataclass
+class _CifpFailure:
+    """The last failed download: its cache path, when it failed and was last said."""
+
+    path: Path | None = None
+    at: float = 0.0
+    said_at: float = 0.0
+
+
+_cifp_failure = _CifpFailure()
+
+
 def ensure_cifp_data() -> Path | None:
     """Download CIFP data if missing or outdated.
 
     Auto-downloads new CIFP data when a new AIRAC cycle begins.
+
+    A failed download answers None for CIFP_RETRY_SECONDS without another try,
+    and says so unless that was said in the last CIFP_QUIET_SECONDS.
 
     Returns:
         Path to the CIFP data file, or None if download failed
@@ -375,7 +399,32 @@ def ensure_cifp_data() -> Path | None:
     if cached_path.exists():
         return cached_path
 
-    # Download new CIFP
+    failed_lately = (
+        _cifp_failure.path == cached_path
+        and _monotonic() - _cifp_failure.at < CIFP_RETRY_SECONDS
+    )
+    if failed_lately:
+        _say_unavailable()
+        return None
+
+    downloaded = _download_cifp(cached_path)
+    if not downloaded:
+        _cifp_failure.path = cached_path
+        _cifp_failure.at = _cifp_failure.said_at = _monotonic()
+    return downloaded
+
+
+def _say_unavailable() -> None:
+    """Print that CIFP is unavailable, once for the lookups of one command."""
+    now = _monotonic()
+    if now - _cifp_failure.said_at < CIFP_QUIET_SECONDS:
+        return
+    _cifp_failure.said_at = now
+    print(CIFP_UNAVAILABLE)
+
+
+def _download_cifp(cached_path: Path) -> Path | None:
+    """Download the current cycle's CIFP file to cached_path, None if that fails."""
     url = get_cifp_url()
     print(f"Downloading CIFP data from {url}...")
 
@@ -637,7 +686,6 @@ def parse_star_record(line: str) -> tuple[str, str, str, int] | None:
 # --- High-Level API ---
 
 
-@lru_cache(maxsize=32)
 def get_approaches_for_airport(airport: str) -> dict[str, CifpApproach]:
     """Get all approach procedures for an airport.
 
@@ -650,7 +698,12 @@ def get_approaches_for_airport(airport: str) -> dict[str, CifpApproach]:
     cifp_path = ensure_cifp_data()
     if not cifp_path:
         return {}
+    return _read_approaches(cifp_path, airport)
 
+
+@lru_cache(maxsize=32)
+def _read_approaches(cifp_path: Path, airport: str) -> dict[str, CifpApproach]:
+    """Read an airport's approach procedures from a CIFP file."""
     # Normalize airport code
     airport = airport.upper().lstrip("K")
     search_prefix = f"SUSAP K{airport}"
@@ -1363,7 +1416,6 @@ def _parse_arinc_lon(raw: str) -> float | None:
     return -value if hemisphere == "W" else value
 
 
-@lru_cache(maxsize=1)
 def get_navaids() -> dict[str, Navaid]:
     """Return all CIFP section-D navaids (VHF + NDB) keyed by ident.
 
@@ -1378,7 +1430,12 @@ def get_navaids() -> dict[str, Navaid]:
     cifp_path = ensure_cifp_data()
     if not cifp_path:
         return {}
+    return _read_navaids(cifp_path)
 
+
+@lru_cache(maxsize=1)
+def _read_navaids(cifp_path: Path) -> dict[str, Navaid]:
+    """Read the VHF and NDB navaids of a CIFP file."""
     result: dict[str, Navaid] = {}
     ndb_pending: dict[str, Navaid] = {}
     with open(cifp_path, "r", encoding="latin-1") as f:
@@ -1432,7 +1489,6 @@ def get_navaids() -> dict[str, Navaid]:
     return result
 
 
-@lru_cache(maxsize=32)
 def get_terminal_waypoints(airport: str) -> dict[str, tuple[float, float]]:
     """Return all terminal waypoints (subsection C) for an airport.
 
@@ -1446,7 +1502,14 @@ def get_terminal_waypoints(airport: str) -> dict[str, tuple[float, float]]:
     cifp_path = ensure_cifp_data()
     if not cifp_path:
         return {}
+    return _read_terminal_waypoints(cifp_path, airport)
 
+
+@lru_cache(maxsize=32)
+def _read_terminal_waypoints(
+    cifp_path: Path, airport: str
+) -> dict[str, tuple[float, float]]:
+    """Read an airport's terminal waypoints from a CIFP file."""
     apt = airport.upper().strip()
     if len(apt) == 3:
         apt = f"K{apt}"

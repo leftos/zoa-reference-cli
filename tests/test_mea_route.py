@@ -166,13 +166,13 @@ def test_dropped_cifp_download_still_answers(monkeypatch, tmp_path, capsys, erro
     monkeypatch.setattr(cifp, "get_cifp_cache_path", lambda: tmp_path / "absent")
     monkeypatch.setattr(cifp.urllib.request, "urlopen", drop)
     monkeypatch.setattr(mea_route, "_load_airport_references", REAL_AIRPORT_LOADER)
-    REAL_AIRPORT_LOADER.cache_clear()
+    waypoints._read_airport_references.cache_clear()
 
     result = mea.get_mea_for_route("T45 DCT SAC V6 SWR", 20000)
 
     assert result.max_mea == 11000
     assert "Failed to download CIFP" in capsys.readouterr().out
-    REAL_AIRPORT_LOADER.cache_clear()
+    waypoints._read_airport_references.cache_clear()
 
 
 @pytest.mark.parametrize(
