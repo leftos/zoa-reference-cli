@@ -8,13 +8,15 @@ Data is cached locally per cycle and automatically refreshed when a new
 cycle begins.
 """
 
+import http.client
 import io
 import logging
 import math
+import os
 import re
 import urllib.request
-import urllib.error
 import zipfile
+import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import timedelta
@@ -144,6 +146,22 @@ def get_nasr_cache_path() -> Path:
     return CACHE_DIR / "nasr" / cycle_id
 
 
+def _write_whole(dest_file: Path, data: bytes) -> None:
+    """Write data to dest_file so that a cut file never takes its name."""
+    part_file = dest_file.with_name(f"{dest_file.name}.{os.getpid()}.part")
+    try:
+        part_file.write_bytes(data)
+        try:
+            os.replace(part_file, dest_file)
+        except PermissionError:
+            # Only a whole file takes this name, and Windows refuses to replace
+            # one that another process has open
+            if not dest_file.exists():
+                raise
+    finally:
+        part_file.unlink(missing_ok=True)
+
+
 def _download_nasr_file(url: str, dest_file: Path, quiet: bool = False) -> bool:
     """Download a single NASR zip file and extract its .txt file.
 
@@ -168,15 +186,25 @@ def _download_nasr_file(url: str, dest_file: Path, quiet: bool = False) -> bool:
             for name in zf.namelist():
                 if name.endswith(txt_name) or name == txt_name:
                     with zf.open(name) as src:
-                        dest_file.write_bytes(src.read())
+                        _write_whole(dest_file, src.read())
                     return True
 
-        if not quiet:
+        if quiet:
+            logger.warning("%s not found in %s", txt_name, url)
+        else:
             print(f"{txt_name} not found in {url}")
         return False
 
-    except (urllib.error.URLError, TimeoutError, zipfile.BadZipFile) as e:
-        if not quiet:
+    except (
+        OSError,
+        EOFError,
+        http.client.HTTPException,
+        zipfile.BadZipFile,
+        zlib.error,
+    ) as e:
+        if quiet:
+            logger.warning("Failed to download %s: %s", url, e)
+        else:
             print(f"Failed to download {url}: {e}")
         return False
 
@@ -222,6 +250,8 @@ def ensure_nasr_data(
             print(f"Downloading NASR {file_stem} data...")
         if not _download_nasr_file(url, dest_file, quiet):
             return None
+        # A lookup that ran before this file existed kept an empty result
+        clear_nasr_cache()
 
     if not quiet:
         print(f"NASR data cached to {cache_path}")

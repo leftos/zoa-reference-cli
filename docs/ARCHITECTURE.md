@@ -62,6 +62,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - `tests/test_cifp_procedure_names.py`, `tests/test_cifp_approach_types.py`: how a typed or charted name resolves to CIFP ids (`_procedure_id_prefixes`, `_parse_approach_name`), and the `cifp` command end to end.
 - `tests/test_conftest_fixture.py`: the `make_cifp_line` fixture itself.
 - `tests/test_nasr_awy.py`: NASR AWY parsing in `nasr.py`.
+- `tests/test_nasr_download.py`: that a dropped or failed NASR download is reported and leaves no cut file.
 - `tests/test_airways.py`: CIFP airway parsing in `airways.py`, its split into continuous segments, and the `airway` output in `display.py`.
 - `tests/test_mea.py`, `tests/test_mea_route.py`, `tests/test_mea_display.py`: which segment and direction each MEA belongs to, how a typed route is read, and the SAFE, WARNING and INCOMPLETE verdicts.
 - `tests/test_mea_fixes.py`: which leg and direction show a crossing or reception altitude.
