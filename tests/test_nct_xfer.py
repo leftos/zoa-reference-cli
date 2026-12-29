@@ -699,3 +699,42 @@ def test_interactive_handler_answers(capsys: pytest.CaptureFixture[str]):
 
     _handle_xfer_interactive("morgan SFO J -f SFOW")
     assert capsys.readouterr().out == f"{CEDAR_LINE}\n{SFOW_FLOWS_LINE}\n"
+
+
+@pytest.mark.parametrize("target", ["SNS", "KSNS", "OAR", "CVH", "WVI"])
+def test_monterey_runway_is_not_another_airports(target: str) -> None:
+    assert "sop-p27-t0-r3" not in _ids("licke", target, chosen=SFOE)
+
+
+@pytest.mark.parametrize(
+    "target", ["MRY", "KMRY", "Monterey", "Monterey CX", "Monterey Rwy 10"]
+)
+def test_monterey_runway_answers_for_its_airport_and_complex(target: str) -> None:
+    assert "sop-p27-t0-r3" in _ids("licke", target, chosen=SFOE)
+
+
+def test_woodside_sql_warns_of_the_entry_tables_info(run) -> None:
+    stdout = run("woodside", "SQL", "J", "--flow", "SFOW").stdout
+    assert "Warning: the entry table disagrees on info:" in stdout
+
+
+def test_monterey_runway_warns_on_altitude(run) -> None:
+    answer = _answer("licke", "MRY", chosen=SFOE)
+    fields = [m.field for m in answer.mismatches["sop-p27-t0-r3"]]
+    assert fields == ["altitude"]
+    stdout = run("licke", "MRY", "--flow", "SFOE").stdout
+    assert "disagrees on altitude:" in stdout
+
+
+def test_monterey_runway_warning_stays_off_another_airport(run) -> None:
+    answer = _answer("licke", "SNS", chosen=SFOE)
+    assert "sop-p27-t0-r3" not in answer.mismatches
+    assert "sop-p27-t0-r3" not in [row["id"] for row in answer.rows]
+    assert "Monterey Runway 10" not in run("licke", "SNS", "--flow", "SFOE").stdout
+
+
+def test_unknown_class_says_to_quote_a_target_of_two_words(run) -> None:
+    unquoted = run("grove", "San", "Jose", "--flow", "SFOW")
+    assert unquoted.exit_code == 1
+    assert '"San Jose"' in unquoted.stderr
+    assert run("grove", "San Jose", "--flow", "SFOW").exit_code == 0

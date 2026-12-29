@@ -17,6 +17,7 @@ from zoa_ref.nct_routes import (
     has_class,
     item_key,
     load_data,
+    pairing_key,
     qualifier_key,
     row_applies,
     rows_for,
@@ -202,6 +203,35 @@ def test_valid_flow_sets_are_the_28_allowed_combinations() -> None:
     assert not any({"SFOW", "SFOE"} <= chosen for chosen in VALID_FLOW_SETS)
     east = [chosen for chosen in VALID_FLOW_SETS if "SFOE" in chosen]
     assert not any(chosen & {"OAKE", "SJCE"} for chosen in east)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("SQL GPS", "SQL"),
+        ("Oceanic Fixes", "Oceanic Fix"),
+        ("Monterey Rwy 10", "MRY Runway 10"),
+    ],
+)
+def test_pairing_key_joins_two_printings(first: str, second: str) -> None:
+    assert pairing_key(first) == pairing_key(second)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("MCC Runway 16", "MCC Runway 34"),
+        ("MRY", "MRY Runway 10"),
+        ("Monterey CX", "MRY CX"),
+        ("GPS", ""),
+    ],
+)
+def test_pairing_key_keeps_different_items_apart(first: str, second: str) -> None:
+    assert pairing_key(first) != pairing_key(second)
+
+
+def test_pairing_key_leaves_a_bare_gps() -> None:
+    assert pairing_key("GPS") == "gps"
 
 
 def test_item_key_treats_rwy_as_runway() -> None:

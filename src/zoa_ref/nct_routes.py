@@ -182,9 +182,12 @@ _TABLE_RULE_FLOWS = frozenset({"OAKE", "SJCE"})
 _OPPOSITE_DIRECTION = {"exit": "entry", "entry": "exit"}
 _RWY = re.compile(r"\brwy\b")
 _DEPS = re.compile(r"\bdeps\b")
+_PLURAL_FIXES = re.compile(r"\bfixes$")
+_LONG_MRY_RUNWAY = re.compile(r"^monterey runway\b")
 _SLASH = re.compile(r"\s*/\s*")
 _CLASS_MARKS = str.maketrans("", "", "()*")
 _IDENTIFIER_LENGTH = 3
+_NAMESAKES = {"monterey": "mry"}
 
 
 @functools.lru_cache(maxsize=1)
@@ -215,6 +218,21 @@ def item_key(text: str) -> str:
     collapsed = " ".join(spelled.split()).removeprefix("rv ")
     bare = collapsed.removesuffix(" dp")
     return bare if len(bare) > _IDENTIFIER_LENGTH else collapsed
+
+
+def pairing_key(text: str) -> str:
+    """Normalise an item so the two tables' spellings of one handoff pair up.
+
+    Args:
+        text: The item as printed.
+
+    Returns:
+        ``item_key`` of the text, with a trailing ``GPS`` dropped, a trailing ``fixes``
+        made singular and a leading ``Monterey Runway`` written as ``MRY Runway``.
+        For pairing only: lookups and catch-alls use ``item_key``.
+    """
+    key = item_key(text).removesuffix(" gps")
+    return _LONG_MRY_RUNWAY.sub("mry runway", _PLURAL_FIXES.sub("fix", key))
 
 
 def value_key(text: str) -> str:
@@ -514,7 +532,7 @@ def lookup(query: XferQuery, chosen: AbstractSet[str]) -> XferAnswer:
         UnknownClassError: No row carries the class.
     """
     _check_sector(query.sector)
-    _check_class(query.aircraft)
+    _check_class(query.aircraft, query.target)
     target = _resolve_target(query.target)
     context = _Lookup(query, target, chosen, applicable_rows(chosen))
     row_set = _query_rows(context.applicable, query)
@@ -613,7 +631,7 @@ def _check_sector(sector: str) -> None:
         raise UnknownSectorError(f"Unknown sector '{sector}'. Known: {names}.")
 
 
-def _check_class(aircraft: str) -> None:
+def _check_class(aircraft: str, target: str) -> None:
     """Refuse a class that no row carries, since a typo isn't a lack of instructions."""
     if not aircraft:
         return
@@ -622,7 +640,10 @@ def _check_class(aircraft: str) -> None:
     }
     if class_key(aircraft) not in known:
         names = ", ".join(sorted(name.upper() for name in known))
-        raise UnknownClassError(f"Unknown aircraft class '{aircraft}'. Known: {names}.")
+        raise UnknownClassError(
+            f"Unknown aircraft class '{aircraft}'. Known: {names}. "
+            f'If the target has more than one word, quote it: "{target} {aircraft}".'
+        )
 
 
 def _resolve_target(text: str) -> _Target:
@@ -758,11 +779,25 @@ def _member_kind(item: str, text: str, target: _Target) -> int | None:
     """Return how a text reaches a member airport through its complex, or None."""
     if any(_holds_complex(text, key, target.aliases) for key in target.member_of):
         return _MATCH_THROUGH_COMPLEX
-    if any(_holds(text, key) for key in target.member_of):
+    if any(
+        _holds(text, key) and not _is_others_runway(text, key, target)
+        for key in target.member_of
+    ):
         return _MATCH_COMPLEX_NAME
     if target.member_of and _LANDING_NCT in item_key(item):
         return _MATCH_PHRASE
     return None
+
+
+def _is_others_runway(text: str, key: str, target: _Target) -> bool:
+    """Tell whether a text names the runway of a complex's namesake airport, not the target."""
+    # "Monterey Runway 10" is MRY's runway, though other airports belong to the complex.
+    airport = _NAMESAKES.get(key)
+    return (
+        airport is not None
+        and airport not in target.names
+        and _RWY.sub("runway", text).startswith(f"{key} runway ")
+    )
 
 
 def _is_airport_filed(row: Row) -> bool:
@@ -982,8 +1017,8 @@ def _concerns_match(mismatch: Mismatch, row: Row, target: _Target) -> bool:
     matched = _matched_destinations(row, target)
     if not matched:
         return True
-    shared = {item_key(item) for item in mismatch.items}
-    return any(item_key(item) in shared for item in matched)
+    shared = {pairing_key(item) for item in mismatch.items}
+    return any(pairing_key(item) in shared for item in matched)
 
 
 def _worth_warning(
@@ -1078,16 +1113,18 @@ def _uncovered(row: Row, candidates: list[Row]) -> list[tuple[str, str]]:
 
 def _covers(row: Row, item: str, aircraft: str) -> bool:
     """Tell whether a row answers for an item and a class."""
-    key = item_key(item)
+    key = pairing_key(item)
     return has_class(row, aircraft) and any(
-        item_key(other) == key for other in row["dest_or_route"]
+        pairing_key(other) == key for other in row["dest_or_route"]
     )
 
 
 def _shared_items(exit_row: Row, entry_row: Row) -> list[str]:
     """Return the exit row's items that the entry row also answers for."""
-    entry_keys = {item_key(item) for item in entry_row["dest_or_route"]}
-    return [item for item in exit_row["dest_or_route"] if item_key(item) in entry_keys]
+    entry_keys = _item_keys(entry_row)
+    return [
+        item for item in exit_row["dest_or_route"] if pairing_key(item) in entry_keys
+    ]
 
 
 def _shared_classes(exit_row: Row, entry_row: Row) -> list[str]:
@@ -1251,8 +1288,8 @@ def _shares_class(row: Row, other: Row) -> bool:
 
 
 def _item_keys(row: Row) -> set[str]:
-    """Return the keys of a row's items."""
-    return {item_key(item) for item in row["dest_or_route"]}
+    """Return the pairing keys of a row's items."""
+    return {pairing_key(item) for item in row["dest_or_route"]}
 
 
 def _qualifier_set(row: Row) -> set[str]:

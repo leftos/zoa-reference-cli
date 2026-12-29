@@ -18,8 +18,8 @@ from zoa_ref.nct_routes import (
     Mismatch,
     RowConflicts,
     conflicts_by_row,
-    item_key,
     load_data,
+    pairing_key,
     qualifier_key,
 )
 
@@ -183,7 +183,7 @@ def _collect_two_receivers(
         row = by_id[row_id]
         quals = frozenset(qualifier_key(name) for name in row["qualifiers"])
         for item, aircraft in judged.uncovered:
-            key = (row["from"], item_key(item), aircraft, quals)
+            key = (row["from"], pairing_key(item), aircraft, quals)
             _append_unique(groups[key][row["direction"]][row_id], item)
     for (_, _, aircraft, _), sides in groups.items():
         for exit_id, items in sides["exit"].items():
