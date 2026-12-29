@@ -114,7 +114,7 @@ Follows the five-registry rule in `docs/ARCHITECTURE.md` (Integration Footguns):
 6. Combine chain and P-ACP lines in the output.
 7. Stale-source warning.
 
-Steps 1 to 5 landed on `feat/nct-xfer` (draft PR #2). Each later step lands there as one commit, reviewed by a read-only `oracle` first. The owner's data rulings are in `docs/plans/nct-data-rulings.md` on that branch.
+Steps 1 to 6 landed on `feat/nct-xfer` (draft PR #2). Each later step lands there as one commit, reviewed by a read-only `oracle` first. The owner's data rulings are in `docs/plans/nct-data-rulings.md` on that branch.
 
 Decisions for the remaining steps (orchestrator's, open to the owner):
 
@@ -128,7 +128,9 @@ Decisions for the remaining steps (orchestrator's, open to the owner):
 
   A row matched by a word inside a longer destination prints that destination after the receiver, so a controller can see why there are two rows: `Licke (SJCE), VFR SJC Arrivals, At or above 2,500, RV Tesla Plant, SOP §5-7 p91`. Lines for an exact match, or a match through a complex, don't print it. A row matched by its qualifier or departure airport prints its destinations the same way, so each line says what it answers.
 - **What the chain and the symbol cover (Step 6).** Only a receiving NCT sector gets them. An `--entry` answer names senders, and LOA rows into ZOA name ZOA areas, so neither changes. The chain is the SOP's, printed whole even when it passes through the sector asking.
-- **Which P-ACP lines count (Step 6).** Those of a row's giving or receiving sector, under the active flows, whose text names the other sector, the target, or one of the row's destinations or route items as whole words. A line counts once however many rows it matches. Under SFOW with OAKE or SJCE, the SFOW lines count too: hiding a restriction is worse than one line too many. `--pacp` prints each as `P-ACP Grove (SFOW) i: <text> SOP §5-7 p92`, before the `Flows:` line. A flow that changes the count or the lines changes the answer, so it triggers the assumed-flow notice.
+- **Which P-ACP lines count (Step 6).** Those of a row's giving or receiving sector, under the active flows, whose text names the other sector, the target, or one of the row's destinations or route items as whole words. An airport-filed row, which names no sender, brings the lines of the sector asked about.
+
+  A target or item also counts without a leading `RV` or a trailing `STAR`, `DP` or `SID`, and as the complexes it stands for, so `APC` and `Wine Country` find `Napa CX`. An `All` or `All others` item is no search term. An item of several fixes is searched whole. A line counts once however many rows it matches. Under SFOW with OAKE or SJCE, the SFOW lines count too: hiding a restriction is worse than one line too many. `--pacp` prints each as `P-ACP Grove (SFOW) i: <text> SOP §5-7 p92`, before the `Flows:` line. A flow that changes the count or the lines changes the answer, so it triggers the assumed-flow notice.
 - **What stale means (Step 7).** `source` gains the SHA-256 of each reviewed PDF, stamped by `tools/apply_nct_review.py`. `xfer` compares it with the newest copy `zoa sop` has already downloaded and warns on stderr when they differ. It never downloads or parses a PDF, and says nothing when there is no copy. A revision in the middle of an AIRAC cycle goes unseen until the next cycle's download.
 - **Step 4 proves both install routes.** A real `build_exe.py` run with the `--add-data` argument, then `zoa xfer` from the frozen build, as well as the wheel. `build_exe.py` passes a literal `:` separator, which is unproven with a Windows drive path until that run.
 

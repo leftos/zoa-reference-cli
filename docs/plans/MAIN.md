@@ -10,7 +10,7 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 
 - [ ] **Add auto-update, opt-in.** `branch: feat/auto-update` (#4). The owner asked for it on 2026-12-28. Design and rulings in [auto-update.md](./auto-update.md): one-shot commands say a new version exists, interactive mode downloads it quietly, and `update` switches at once.
 
-  The mechanism is measured and chosen: a new version is unpacked beside the installed one, which starts it. Steps 1 (tested, uninterrupted releases that carry their commit) and 2 (the rules in [auto-update-invariants.md](./auto-update-invariants.md)) are done, step 1 on `feat/auto-update`. Next is step 3, the hand-over at start.
+  The mechanism is measured and chosen: a new version is unpacked beside the installed one, which starts it. Steps 1 (tested, uninterrupted releases that carry their commit) and 2 (the rules in [auto-update-invariants.md](./auto-update-invariants.md)) are done, step 1 on `feat/auto-update`. Step 3, the hand-over at start, is built and waits for one fix round: the `wip:` commit on `auto-update-step3`, with the review's findings and the decisions in `docs/plans/auto-update-step3-fixes.md` there.
 
 ### Lookup bugs from users and the web Terminal comparison
 
@@ -23,9 +23,9 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
 
 - [ ] **NCT entry and exit route lookup (`zoa xfer`, `zoa flow`).** `branch: feat/nct-xfer` (#2). Design in [nct-route-lookup.md](./nct-route-lookup.md): a reviewed data file from the NCT SOP and NCT-ZOA LOA, a terse typed lookup for use on position, a persistent flow setting and a reciprocal checker for errata.
 
-  The owner approved the design on 2026-11-08 and asked for all seven Steps, pausing for the data review. Steps 1 to 5 are on `feat/nct-xfer` and ship with #2: the extractor, the reviewed data (rulings in `docs/plans/nct-data-rulings.md` on the branch), the core and reciprocal checker (errata in `docs/nct-errata.md`), `zoa xfer`, and `zoa flow` (896361a).
+  The owner approved the design on 2026-11-08 and asked for all seven Steps, pausing for the data review. Steps 1 to 6 are on `feat/nct-xfer` and ship with #2: the extractor, the reviewed data (rulings in `docs/plans/nct-data-rulings.md` on the branch), the core and reciprocal checker (errata in `docs/nct-errata.md`), `zoa xfer`, `zoa flow`, and the symbols, combine chains and P-ACP lines.
 
-  Step 6 (the combine chain and P-ACP lines) is next, then Step 7 (the stale-source warning). Both are settled under "Decisions" in the design.
+  Step 7 (the stale-source warning) is next, settled under "Decisions" in the design. The branch is behind `main` in `commands.py`, `display.py`, `cli_utils.py` and the docs, so merge `origin/main` into it before the PR.
 
   The answer rules for `zoa xfer`, owner rulings included, are under "Decisions" in [nct-route-lookup.md](./nct-route-lookup.md).
 
