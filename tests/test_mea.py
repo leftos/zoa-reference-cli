@@ -5,7 +5,7 @@ A NASR AWY1 record belongs to the segment that starts at its point.
 
 import pytest
 
-from zoa_ref import mea, nasr
+from zoa_ref import mea, mea_route, nasr
 from zoa_ref.nasr import AirwayData, AirwayFix, AirwayRestriction
 
 V334_FIXES = ["SJC", "SUNOL", "ALTAM", "OAKEY", "VISTO", "SAC"]
@@ -26,9 +26,17 @@ def _restrictions(
     airway: str, meas: dict[int, int | None]
 ) -> dict[int, AirwayRestriction]:
     return {
-        seq: AirwayRestriction(airway, seq, value, None, None, None, None)
+        seq: AirwayRestriction(airway, seq, value, None, None, None, None, False)
         for seq, value in meas.items()
     }
+
+
+@pytest.fixture(autouse=True)
+def airports(monkeypatch):
+    """Stand in for the CIFP airport list; a test adds the airports it needs."""
+    known: dict[str, tuple[float, float]] = {}
+    monkeypatch.setattr(mea_route, "_load_airport_references", lambda: known)
+    return known
 
 
 @pytest.fixture
@@ -65,7 +73,7 @@ def two_way(airway_data):
             if seq in reversed_records:
                 first, second = second, first
             records[seq] = AirwayRestriction(
-                "V1", seq, first[0], second[0], None, first[1], second[1]
+                "V1", seq, first[0], second[0], None, first[1], second[1], False
             )
         data.restrictions["V1"] = records
 
@@ -207,6 +215,255 @@ def test_border_point_without_values_ends_the_segment(airway_data):
     assert _legs(result) == [("AAA", "BBB", 3000), ("BBB", "U.S. border", 4000)]
 
 
+def _gnss(airway: str, seq: int, altitude: int) -> AirwayRestriction:
+    return AirwayRestriction(airway, seq, altitude, None, None, None, None, True)
+
+
+def test_gnss_segments_are_marked(airway_data):
+    data = airway_data("T257", {10: "RZS", 20: "MQO", 30: "CALIS", 40: "DDD"}, {})
+    meas = {10: 6300, 20: 7300, 30: 4100}
+    data.restrictions["T257"] = {
+        seq: _gnss("T257", seq, value) for seq, value in meas.items()
+    }
+
+    result = mea.get_mea_for_route("RZS T257 CALIS")
+
+    assert _legs(result) == [("RZS", "MQO", 6300), ("MQO", "CALIS", 7300)]
+    assert [s.is_gnss for s in result.segments] == [True, True]
+    assert result.max_mea == 7300
+
+
+@pytest.mark.parametrize(
+    ("route", "altitude"), [("AAA V1 BBB", 3500), ("BBB V1 AAA", 3000)]
+)
+def test_two_way_gnss_mea_follows_the_direction_flown(airway_data, route, altitude):
+    data = airway_data("V1", {30: "AAA", 40: "BBB"}, {})
+    data.restrictions["V1"] = {
+        30: AirwayRestriction("V1", 30, 3000, 3500, None, "SW", "NE", True)
+    }
+
+    assert mea.get_mea_for_route(route).max_mea == altitude
+
+
+@pytest.fixture
+def v6_and_v2(airway_data):
+    """Install V6 (complete), V2 (BBB-CCC has no MEA) and V7 (no MEA at all)."""
+    data = airway_data("V6", {10: "SAC", 20: "MID", 30: "SWR"}, {10: 11200, 20: 5000})
+    points = {10: "AAA", 20: "BBB", 30: "CCC", 40: "DDD"}
+    for airway, meas in (
+        ("V2", {10: 3000, 20: None, 30: 4000}),
+        ("V7", {10: None, 20: None, 30: None}),
+    ):
+        data.airways[airway] = _fixes(points)
+        data.restrictions[airway] = _restrictions(airway, meas)
+        data.sequences[airway] = sorted(points)
+
+
+@pytest.mark.parametrize(
+    ("route", "altitude", "is_safe", "missing"),
+    [
+        ("SAC V6 SWR V999 RNO", 20000, None, ["SWR V999 RNO"]),
+        ("SAC V6 SWR V999 RNO", 5000, False, ["SWR V999 RNO"]),
+        ("SAC V6 SWR", 20000, True, []),
+        ("SAC V6 SWR DCT RNO", 20000, True, []),
+        ("V999", 20000, None, ["V999"]),
+        ("SWR V999", None, None, ["SWR V999"]),
+        ("V999 RNO", None, None, ["V999 RNO"]),
+        ("AAA V7 DDD", 20000, None, ["AAA V7 DDD"]),
+        ("AAA V2 DDD", 20000, None, ["V2 BBB-CCC"]),
+        ("DDD V2 AAA", 20000, None, ["V2 CCC-BBB"]),
+        ("BBB V2 CCC", 20000, None, ["BBB V2 CCC"]),
+        ("CCC V2 DDD", 20000, True, []),
+        ("V2", 20000, None, ["V2 BBB-CCC"]),
+        ("SAC V6 SWR", None, None, []),
+        ("AAA V2 DDD V999 RNO", None, None, ["V2 BBB-CCC", "DDD V999 RNO"]),
+    ],
+)
+def test_parts_without_an_mea_are_named_and_never_safe(
+    v6_and_v2, route, altitude, is_safe, missing
+):
+    result = mea.get_mea_for_route(route, altitude)
+
+    assert result.missing == missing
+    assert result.is_safe is is_safe
+
+
+def test_maximum_covers_the_known_meas_when_something_is_missing(v6_and_v2):
+    result = mea.get_mea_for_route("SAC V6 SWR V999 RNO", altitude=5000)
+    assert result.max_mea == 11200
+    assert _legs(result) == [("SAC", "MID", 11200)]
+
+
+def test_no_airway_data_names_every_airway(monkeypatch):
+    monkeypatch.setattr(mea, "load_airway_data", lambda: AirwayData({}, {}, {}))
+    result = mea.get_mea_for_route("SAC V6 SWR", altitude=20000)
+    assert (result.max_mea, result.is_safe) == (None, None)
+    assert result.missing == ["SAC V6 SWR"]
+
+
+def _add_airway(data: AirwayData, airway: str, points: dict[int, str]) -> None:
+    """Add an airway with an MEA of 8,000 ft on every segment."""
+    data.airways[airway] = _fixes(points)
+    data.restrictions[airway] = _restrictions(airway, dict.fromkeys(points, 8000))
+    data.sequences[airway] = sorted(points)
+
+
+def test_unknown_oceanic_route_after_a_known_airway_is_incomplete(v6_and_v2):
+    result = mea.get_mea_for_route("SAC V6 SWR R464 BITTA", altitude=20000)
+    assert result.is_safe is None
+    assert result.missing == ["SWR R464 BITTA"]
+    assert result.off_airway == []
+
+
+@pytest.mark.parametrize(
+    "token", ["V334A", "V334", "Q1", "T257", "A450", "B200", "R464", "M200"]
+)
+def test_airway_designators_are_named_when_the_data_lacks_them(monkeypatch, token):
+    monkeypatch.setattr(mea, "load_airway_data", lambda: AirwayData({}, {}, {}))
+    assert mea.get_mea_for_route(token).missing == [token]
+
+
+@pytest.mark.parametrize("token", ["E16", "O69", "L35", "C83"])
+def test_california_airports_are_not_airways(monkeypatch, airports, token):
+    airports[token] = (37.0, -122.0)
+    monkeypatch.setattr(mea, "load_airway_data", lambda: AirwayData({}, {}, {}))
+    assert mea.get_mea_for_route(token).missing == []
+
+
+def test_suffix_only_designator_is_read_with_its_full_key(v6_and_v2):
+    data = mea.load_airway_data()
+    _add_airway(data, "G8A", {10: "SWR", 20: "CDB"})
+    data.restrictions["G8A"] = _restrictions("G8A", {10: 30000})
+
+    result = mea.get_mea_for_route("SAC V6 SWR G8 CDB", altitude=20000)
+
+    assert result.is_safe is False
+    assert result.max_mea == 30000
+    assert [s.airway for s in result.segments] == ["G8A"]
+    assert result.off_airway == []
+
+
+@pytest.mark.parametrize(
+    ("route", "is_safe", "missing"),
+    [
+        ("SAC V6 SWR Y280 REMIS", None, ["SWR Y280 REMIS"]),
+        ("T25 DCT SAC V6 SWR", True, []),
+        ("O69 DCT SAC V6 SWR", True, []),
+        ("T42 DCT SAC V6 SWR", None, ["T42"]),
+        ("SAC V6 SWR UL607 REMIS", None, ["SWR UL607 REMIS"]),
+    ],
+)
+def test_route_token_reading(v6_and_v2, airports, route, is_safe, missing):
+    airports.update(dict.fromkeys(["T25", "O69"], (37.0, -122.0)))
+
+    result = mea.get_mea_for_route(route, altitude=20000)
+
+    assert (result.is_safe, result.missing) == (is_safe, missing)
+
+
+def test_without_airport_data_an_airport_code_is_named(v6_and_v2):
+    result = mea.get_mea_for_route("T25 DCT SAC V6 SWR", altitude=20000)
+    assert (result.is_safe, result.missing) == (None, ["T25"])
+
+
+def test_text_after_a_slash_is_ignored(v6_and_v2):
+    plain = mea.get_mea_for_route("SAC V6 SWR", altitude=8000)
+    suffixed = mea.get_mea_for_route("SAC/N0180A090 V6 SWR/F080", altitude=8000)
+
+    assert _legs(suffixed) == _legs(plain)
+    assert (suffixed.is_safe, suffixed.off_airway) == (False, [])
+
+
+@pytest.mark.parametrize(
+    ("route", "is_safe", "missing"),
+    [
+        (
+            "KSFO V2 DDD",
+            None,
+            ["V2 (KSFO is not on it, and parts of V2 have no MEA)"],
+        ),
+        (
+            "KSFO V2 KRNO",
+            None,
+            ["V2 (KSFO and KRNO are not on it, and parts of V2 have no MEA)"],
+        ),
+        ("KSFO V7 SWR", None, ["KSFO V7 SWR"]),
+        ("KSFO V6 SWR", True, []),
+    ],
+)
+def test_airway_counted_whole_for_a_stray_fix(v6_and_v2, route, is_safe, missing):
+    result = mea.get_mea_for_route(route, altitude=20000)
+
+    assert (result.is_safe, result.missing) == (is_safe, missing)
+
+
+def test_airway_asked_for_alone_names_every_gap(airway_data):
+    points = {10: "AAA", 20: "BBB", 30: "CCC", 40: "DDD", 50: "EEE"}
+    airway_data("V1", points, {10: None, 20: 4000, 30: None, 40: 5000})
+
+    result = mea.get_mea_for_route("V1", altitude=20000)
+
+    assert result.missing == ["V1 AAA-BBB", "V1 CCC-DDD"]
+
+
+def test_gnss_airways_are_listed_even_when_all_meas_are_met(airway_data):
+    data = airway_data("V3", {10: "EYW", 20: "BIPIN"}, {})
+    data.restrictions["V3"] = {10: _gnss("V3", 10, 15000)}
+
+    result = mea.get_mea_for_route("EYW V3 BIPIN", altitude=16000)
+
+    assert result.is_safe is True
+    assert result.segments == []
+    assert result.gnss_airways == ["V3"]
+
+
+def test_conventional_airway_is_not_listed_as_gnss(v6_and_v2):
+    assert mea.get_mea_for_route("SAC V6 SWR", altitude=20000).gnss_airways == []
+
+
+@pytest.mark.parametrize("airway", ["V334A", "G10A", "R99A", "TK502"])
+def test_designator_in_the_data_is_an_airway(v6_and_v2, airway):
+    _add_airway(mea.load_airway_data(), airway, {10: "AAA", 20: "BBB"})
+
+    result = mea.get_mea_for_route(airway)
+
+    assert _legs(result) == [("AAA", "BBB", 8000)]
+    assert result.missing == []
+
+
+def test_airway_from_the_data_is_not_read_as_an_entry_fix(v6_and_v2):
+    _add_airway(mea.load_airway_data(), "G10A", {10: "SWR", 20: "BBB"})
+
+    result = mea.get_mea_for_route("SAC V6 SWR G10A BBB", altitude=20000)
+
+    assert result.is_safe is True
+    assert result.off_airway == []
+
+
+@pytest.mark.parametrize(
+    ("route", "off_airway"),
+    [
+        ("O69 V6 SWR", [("O69", "V6")]),
+        ("SAC V6 RNO", [("RNO", "V6")]),
+        ("KSFO V6 KRNO", [("KSFO", "V6"), ("KRNO", "V6")]),
+        ("RNO V6 RNO V6 RNO", [("RNO", "V6")]),
+        ("V6 SWR", []),
+        ("SAC V6 SWR", []),
+        ("SAC V999 SWR", []),
+    ],
+)
+def test_fix_off_the_airway_is_reported(v6_and_v2, airports, route, off_airway):
+    airports["O69"] = (38.0, -122.0)
+    assert mea.get_mea_for_route(route).off_airway == off_airway
+
+
+def test_fix_off_the_airway_counts_the_whole_airway(v6_and_v2, airports):
+    airports["O69"] = (38.0, -122.0)
+    result = mea.get_mea_for_route("O69 V6 SWR")
+    assert result.max_mea == 11200
+    assert _legs(result) == [("SAC", "MID", 11200), ("MID", "SWR", 5000)]
+
+
 def _awy1(airway: str, seq: int, altitude: int) -> str:
     """Build a fixed-width AWY1 record carrying one MEA."""
     head = f"AWY1{airway:<6}{seq:>5}"
@@ -266,7 +523,5 @@ def test_unreadable_awy_file_gives_no_data(nasr_folder, tmp_path, caplog):
     awy_file.mkdir()  # opening a directory raises OSError
     nasr_folder["path"] = tmp_path
 
-    assert nasr.load_airways() == {}
-    assert nasr.load_airway_restrictions() == {}
-    assert nasr.load_airway_sequences() == {}
+    assert nasr.load_airway_data() == AirwayData({}, {}, {})
     assert str(awy_file) in caplog.text

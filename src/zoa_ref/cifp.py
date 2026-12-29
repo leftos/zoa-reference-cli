@@ -8,10 +8,10 @@ waypoint sequences.
 CIFP data is downloaded once per AIRAC cycle and cached locally.
 """
 
+import http.client
 import io
 import re
 import urllib.request
-import urllib.error
 import zipfile
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -382,7 +382,7 @@ def ensure_cifp_data() -> Path | None:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=CIFP_TIMEOUT) as response:
             zip_data = response.read()
-    except (urllib.error.URLError, TimeoutError) as e:
+    except (OSError, http.client.HTTPException) as e:
         print(f"Failed to download CIFP: {e}")
         return None
 

@@ -6,8 +6,10 @@ one-char airway type at column 10 (blank = CONUS, "A" = Alaska, "H" = Hawaii).
 Parsers must keep these separate or the fixes/restrictions merge.
 
 Fixture lines are verbatim records from AWY.txt: the 2608 cycle, and the 2613 cycle for the
-two-MEA and border records.
+two-MEA, GNSS and border records.
 """
+
+import pytest
 
 from zoa_ref.nasr import (
     _parse_awy1_record,
@@ -22,6 +24,10 @@ ALASKA_AWY2 = "AWY2V334 A   10AUGEY                         REP-PT             F
 TWO_WAY_AWY1 = "AWY1V1      16012/24/2026                   000.00000.00054.80233.52015.5202100NE BND05000SW BND17500                BND         BND  NN     ZJXPLANN*SC                         V1   *CRE*C                             02100             BND                                                           BND N      0000001"
 BORDER_AWY1 = "AWY1V21     77012/24/2026                   000.00000.00                                    BND                      BND         BND  NN        YQL*D                            V21  *YQL*D                                               BND                                                           BND N     N0000001"
 BORDER_AWY2 = "AWY2V21     770U.S. CANADIAN BORDER                                                                                     V21  *U.S. CANADIAN BORDER                                                                                                                                                                  0000002"
+GNSS_AWY1 = "AWY1T257     2012/24/2026                   000.00000.00300.85119.97066.04                  BND 17500                BND         BND  NN  14EZLAMQO*C                            T257 *MQO*C                             07300             BND                                                           BND Y      0000001"
+TWO_WAY_GNSS_AWY1 = "AWY1T252 A   3012/24/2026                   000.00000.00042.47229.78013.00                  BND 17500                BND         BND  NN  09EZANPERCI*AK                         T252 A*PERCI*AK                         03000SW BND03500NE BND                                                          BND Y      0000001"
+BOTH_AWY1 = "AWY1V1      11012/24/2026                   000.00000.00054.80233.52010.0005000             BND 17500      046       BND         BND  NN  05WZJXCARNO*SC                         V1   *KIMMY*SC                          02000             BND                                                           BND N      0000001"
+V_GNSS_AWY1 = "AWY1V3       1012/24/2026                   000.00000.00082.00262.51024.00                  BND 17500         14500W BND         BND  NN  01EZMABIPIN*FL                         V3   *BIPIN*FL                          15000             BND V3   *BIPIN*FL                                            BND N      0000001"
 
 
 def test_awy2_conus_record():
@@ -73,3 +79,25 @@ def test_border_point_without_values_keeps_its_sequence_number():
     assert _parse_awy1_record(BORDER_AWY1) is None
     assert _parse_awy2_record(BORDER_AWY2) is None
     assert _parse_awy2_sequence(BORDER_AWY2) == ("V21", 770)
+
+
+@pytest.mark.parametrize(
+    ("line", "altitudes", "directions", "is_gnss"),
+    [
+        (GNSS_AWY1, (7300, None), (None, None), True),
+        (TWO_WAY_GNSS_AWY1, (3000, 3500), ("SW", "NE"), True),
+        (BOTH_AWY1, (5000, None), (None, None), False),
+        (V_GNSS_AWY1, (15000, None), (None, None), True),
+    ],
+    ids=["t-route", "two-way", "v-route-with-both", "v-route-gnss-only"],
+)
+def test_awy1_takes_the_conventional_mea_before_the_gnss_one(
+    line, altitudes, directions, is_gnss
+):
+    _, restriction = _parse_awy1_record(line)
+    assert (restriction.mea, restriction.mea_opposite) == altitudes
+    assert (
+        restriction.mea_direction,
+        restriction.mea_opposite_direction,
+    ) == directions
+    assert restriction.is_gnss is is_gnss

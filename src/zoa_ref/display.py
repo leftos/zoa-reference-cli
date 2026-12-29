@@ -588,37 +588,46 @@ def display_fix_airways(result: FixAirwaysResult) -> None:
     click.echo()
 
 
-def display_mea(result: MeaResult) -> None:
-    """Display MEA analysis results."""
+def _gnss_mark(is_gnss: bool) -> str:
+    return " (GNSS)" if is_gnss else ""
+
+
+def _echo_mea_verdict(result: MeaResult) -> None:
+    """Print the safety status, or the maximum MEA when no altitude was given."""
+    required = " - GNSS REQUIRED" if result.gnss_airways else ""
+    if result.altitude is None:
+        from_gnss = any(s.is_gnss and s.mea == result.max_mea for s in result.segments)
+        click.echo(f"Maximum MEA: {result.max_mea:,} ft{_gnss_mark(from_gnss)}")
+    elif result.is_safe:
+        click.echo(
+            click.style(
+                f"SAFE: {result.altitude:,} ft meets MEA requirement of {result.max_mea:,} ft{required}",
+                fg="green",
+            )
+        )
+    elif result.is_safe is False:
+        click.echo(
+            click.style(
+                f"WARNING: {result.altitude:,} ft is BELOW required MEA of {result.max_mea:,} ft",
+                fg="yellow",
+                bold=True,
+            )
+        )
+    else:
+        click.echo(
+            click.style(
+                f"INCOMPLETE: {result.altitude:,} ft meets the known MEAs (up to {result.max_mea:,} ft), "
+                f"but part of the route has no MEA data{required}",
+                fg="yellow",
+            )
+        )
+    if result.altitude is not None and result.gnss_airways:
+        click.echo(f"GNSS MEAs used on: {', '.join(result.gnss_airways)}.")
     click.echo()
 
-    if result.max_mea is None:
-        click.echo("No airways found in route (or no MEA data available).")
-        return
 
-    # Show safety status if altitude was provided
-    if result.altitude is not None:
-        if result.is_safe:
-            click.echo(
-                click.style(
-                    f"SAFE: {result.altitude:,} ft meets MEA requirement of {result.max_mea:,} ft",
-                    fg="green",
-                )
-            )
-        else:
-            click.echo(
-                click.style(
-                    f"WARNING: {result.altitude:,} ft is BELOW required MEA of {result.max_mea:,} ft",
-                    fg="yellow",
-                    bold=True,
-                )
-            )
-        click.echo()
-    else:
-        click.echo(f"Maximum MEA: {result.max_mea:,} ft")
-        click.echo()
-
-    # Show segments with MEA data
+def _echo_mea_segments(result: MeaResult) -> None:
+    """Print the segments listed, or say that all of them are met."""
     if result.segments:
         if result.altitude is not None:
             click.echo(f"Segments exceeding {result.altitude:,} ft:")
@@ -633,10 +642,39 @@ def display_mea(result: MeaResult) -> None:
             moca_str = f" (MOCA: {seg.moca:,})" if seg.moca else ""
             click.echo(
                 f"  {seg.airway} {seg.segment_start} -> {seg.segment_end}: "
-                f"MEA {seg.mea:,} ft{moca_str}"
+                f"MEA {seg.mea:,} ft{_gnss_mark(seg.is_gnss)}{moca_str}"
             )
-    elif result.altitude is not None and result.is_safe:
-        click.echo("All segments meet the specified altitude requirement.")
+    elif result.altitude is not None:
+        if result.missing:
+            click.echo("All segments with an MEA meet the specified altitude.")
+        else:
+            click.echo("All segments meet the specified altitude requirement.")
+
+
+def display_mea(result: MeaResult) -> None:
+    """Display MEA analysis results."""
+    click.echo()
+
+    if result.max_mea is None:
+        if result.missing:
+            click.echo("No MEA found for this route.")
+        else:
+            click.echo("No airways found in route (or no MEA data available).")
+    else:
+        _echo_mea_verdict(result)
+        _echo_mea_segments(result)
+
+    for fix, airway in result.off_airway:
+        click.echo(f"{fix} is not on {airway}, so all of {airway} is counted.")
+    for airway, other in result.unclear_junctions:
+        click.echo(
+            f"Where {airway} meets {other} is unclear, so all of {airway} is counted."
+        )
+    for name, key, others in result.read_as:
+        verb = "exists" if len(others) == 1 else "exist"
+        click.echo(f"{name} is read as {key}; {' and '.join(others)} also {verb}.")
+    if result.missing:
+        click.echo(f"No MEA data for: {', '.join(result.missing)}")
 
 
 def _format_restriction(leg: ProcedureLeg) -> tuple[str, str]:

@@ -4,16 +4,15 @@ This module analyzes routes to determine MEA/MOCA altitude requirements
 using airway data from the NASR module.
 """
 
-import re
 from dataclasses import dataclass
 from itertools import pairwise
 
+from zoa_ref.mea_route import read_route
 from zoa_ref.nasr import (
     AirwayData,
     AirwayFix,
     AirwayRestriction,
     load_airway_data,
-    load_airways,
 )
 from zoa_ref.waypoints import initial_bearing_deg
 
@@ -42,6 +41,7 @@ class MeaSegment:
     segment_end: str  # Fix identifier where segment ends
     mea: int  # Required MEA in feet
     moca: int | None  # MOCA in feet (if available)
+    is_gnss: bool  # The MEA is a GNSS one
 
 
 @dataclass
@@ -50,34 +50,21 @@ class MeaResult:
 
     route: str  # Original route string
     altitude: int | None  # Filed/specified altitude in feet (if provided)
-    max_mea: int | None  # Maximum MEA required across all airways
-    segments: list[MeaSegment]  # All segments with MEA data
-    is_safe: bool | None  # True if altitude >= max_mea, None if no altitude given
-
-
-# --- Backwards compatibility aliases ---
-# These are kept for any code that imports from mea directly
-
-AirwaySegmentRestriction = AirwayRestriction
-AirwayFixNasr = AirwayFix
-
-
-def load_airways_nasr() -> dict[str, list[AirwayFix]]:
-    """Load all airways from NASR data.
-
-    Deprecated: Use nasr.load_airways() directly.
-    """
-    return load_airways()
-
-
-def clear_nasr_cache() -> None:
-    """Clear the LRU caches for NASR lookups.
-
-    Deprecated: Use nasr.clear_nasr_cache() directly.
-    """
-    from zoa_ref.nasr import clear_nasr_cache as _clear
-
-    _clear()
+    max_mea: int | None  # Highest known MEA across all airways
+    segments: list[MeaSegment]  # Segments with MEA data
+    # False if altitude < max_mea; True if it is not and nothing is missing;
+    # otherwise None, also when no altitude is given or no MEA is known.
+    is_safe: bool | None
+    missing: list[str]  # Parts of the route with no MEA on file, in route order
+    # (fix, airway) pairs where the route's entry or exit is not on the airway,
+    # so the whole airway is counted
+    off_airway: list[tuple[str, str]]
+    gnss_airways: list[str]  # Airways where a counted segment used a GNSS MEA
+    # (airway, other airway) pairs where their junction could not be told, so
+    # the whole first airway is counted
+    unclear_junctions: list[tuple[str, str]]
+    # (designator typed, key used, other keys) where the fixes did not decide
+    read_as: list[tuple[str, str, tuple[str, ...]]]
 
 
 # --- MEA Analysis ---
@@ -169,6 +156,11 @@ def _directions(restriction: AirwayRestriction, backwards: bool | None) -> list[
     return [False]
 
 
+def _end_names(leg: tuple[int, int], located: dict[int, AirwayFix]) -> list[str]:
+    """Name the ends of a leg in sequence order."""
+    return [located[seq].identifier if seq in located else "U.S. border" for seq in leg]
+
+
 def _leg_segments(
     restriction: AirwayRestriction,
     leg: tuple[int, int],
@@ -178,7 +170,7 @@ def _leg_segments(
 ) -> list[MeaSegment]:
     """Build the segments for one leg, one per direction reported."""
     pair = _bearing_pair(points, leg[0], located)
-    ends = [located[seq].identifier if seq in located else "U.S. border" for seq in leg]
+    ends = _end_names(leg, located)
 
     segments: list[MeaSegment] = []
     for against_sequence in _directions(restriction, backwards):
@@ -191,6 +183,7 @@ def _leg_segments(
                 segment_end=end,
                 mea=_applicable_mea(restriction, bearing),
                 moca=restriction.moca,
+                is_gnss=restriction.is_gnss,
             )
         )
     return segments
@@ -201,8 +194,8 @@ def _airway_segments(
     data: AirwayData,
     entry_fix: str | None,
     exit_fix: str | None,
-) -> list[MeaSegment]:
-    """List the segments of one airway that carry an MEA.
+) -> tuple[list[MeaSegment], list[str]]:
+    """List the segments of one airway with an MEA, and the parts without one.
 
     A restriction applies from its point to the next point of the airway. A point
     with no parsed fix is a U.S. border crossing, listed without coordinates.
@@ -210,23 +203,72 @@ def _airway_segments(
     When both the entry and exit fixes are on the airway, the segments between
     them are listed in the order flown. Otherwise the whole airway is listed in
     sequence order, and a segment with two MEAs appears once per direction.
+
+    A segment without an MEA is named by its ends. When the airway is not in the
+    data, or none of the segments asked for has an MEA, it is named once, with
+    the entry and exit fixes the route gives.
     """
-    fixes = data.airways[airway]
-    restrictions = data.restrictions[airway]
+    fixes = data.airways.get(airway, [])
+    restrictions = data.restrictions.get(airway, {})
     located = {fix.sequence: fix for fix in fixes}
     sequences = {fix.identifier: fix.sequence for fix in fixes}
-    points = data.sequences.get(airway, [])
+    points = data.sequences.get(airway, []) if fixes else []
     legs, backwards = _legs_flown(
         points, sequences.get(entry_fix), sequences.get(exit_fix)
     )
 
     segments: list[MeaSegment] = []
+    gaps: list[str] = []
     for leg in legs:
         restriction = restrictions.get(leg[0])
         if restriction is None or restriction.mea is None:
+            ends = _end_names(leg, located)
+            gaps.append(f"{airway} {'-'.join(ends[::-1] if backwards else ends)}")
             continue
         segments += _leg_segments(restriction, leg, points, located, backwards)
-    return segments
+    if not segments:
+        return [], [" ".join(part for part in (entry_fix, airway, exit_fix) if part)]
+    return segments, gaps
+
+
+def _off_airway(
+    airway: str, data: AirwayData, entry_fix: str | None, exit_fix: str | None
+) -> list[tuple[str, str]]:
+    """Pair each given entry or exit that is not on the airway with that airway."""
+    names = {fix.identifier for fix in data.airways.get(airway, [])}
+    if not names:
+        return []
+    return [(fix, airway) for fix in (entry_fix, exit_fix) if fix and fix not in names]
+
+
+def _collapsed_gap(
+    airway: str, strays: list[tuple[str, str]], unclear: tuple[str, ...]
+) -> str | None:
+    """Describe the gaps of an airway counted whole for a fix or a junction.
+
+    Returns None when the route asks for the whole airway itself, whose gaps are
+    then named one by one.
+    """
+    if strays:
+        fixes = list(dict.fromkeys(fix for fix, _ in strays))
+        verb = "is" if len(fixes) == 1 else "are"
+        reason = f"{' and '.join(fixes)} {verb} not on it"
+    elif unclear:
+        reason = f"where it meets {' and '.join(unclear)} is unclear"
+    else:
+        return None
+    return f"{airway} ({reason}, and parts of {airway} have no MEA)"
+
+
+def _is_safe(
+    altitude: int | None, max_mea: int | None, missing: list[str]
+) -> bool | None:
+    """Judge an altitude, never calling it safe while part of the route is unknown."""
+    if altitude is None or max_mea is None:
+        return None
+    if altitude < max_mea:
+        return False
+    return None if missing else True
 
 
 def get_mea_for_route(route: str, altitude: int | None = None) -> MeaResult:
@@ -240,75 +282,45 @@ def get_mea_for_route(route: str, altitude: int | None = None) -> MeaResult:
         altitude: Optional altitude in feet to check against MEA
 
     Returns:
-        MeaResult with MEA information and safety status
+        MeaResult with MEA information, the parts of the route without an MEA,
+        the entry and exit fixes not on their airway, the junctions that could
+        not be told, the airways counted with GNSS MEAs and the safety status. With an altitude, only the segments
+        above it are listed.
     """
-    if not route:
-        return MeaResult(
-            route=route, altitude=altitude, max_mea=None, segments=[], is_safe=None
-        )
-
     data = load_airway_data()
 
-    if not data.restrictions:
-        return MeaResult(
-            route=route, altitude=altitude, max_mea=None, segments=[], is_safe=None
-        )
-
-    # Parse route to find airways and their entry/exit points
-    parts = route.upper().split()
     segments: list[MeaSegment] = []
-
-    i = 0
-    while i < len(parts):
-        part = parts[i]
-
-        # Check if this is an airway (V##, J##, T##, Q##)
-        if re.match(r"^[VJTQ]\d+$", part):
-            airway = part
-
-            # Find entry fix (previous non-airway, non-DCT part)
-            entry_fix = None
-            for j in range(i - 1, -1, -1):
-                prev = parts[j]
-                if prev != "DCT" and not re.match(r"^[VJTQ]\d+$", prev):
-                    # Skip SID/STAR names
-                    if not (re.match(r"^[A-Z]+\d+[A-Z]*$", prev) and len(prev) > 5):
-                        entry_fix = prev
-                        break
-
-            # Find exit fix (next non-airway, non-DCT part)
-            exit_fix = None
-            for j in range(i + 1, len(parts)):
-                next_part = parts[j]
-                if next_part != "DCT" and not re.match(r"^[VJTQ]\d+$", next_part):
-                    # Skip SID/STAR names
-                    if not (
-                        re.match(r"^[A-Z]+\d+[A-Z]*$", next_part) and len(next_part) > 5
-                    ):
-                        exit_fix = next_part
-                        break
-
-            # Look up MEA for this airway
-            if airway in data.restrictions and airway in data.airways:
-                segments += _airway_segments(airway, data, entry_fix, exit_fix)
-
-        i += 1
+    missing: list[str] = []
+    off_airway: list[tuple[str, str]] = []
+    unclear: list[tuple[str, str]] = []
+    read_as: list[tuple[str, str, tuple[str, ...]]] = []
+    for part in read_route(route, data):
+        if isinstance(part, str):
+            missing.append(part)
+            continue
+        airway, entry_fix, exit_fix, neighbours, choice = part
+        read_as += [choice] if choice else []
+        found, gaps = _airway_segments(airway, data, entry_fix, exit_fix)
+        strays = _off_airway(airway, data, entry_fix, exit_fix)
+        if found and gaps and (collapsed := _collapsed_gap(airway, strays, neighbours)):
+            gaps = [collapsed]
+        segments += found
+        missing += gaps
+        off_airway += strays
+        if data.airways.get(airway):
+            unclear += [(airway, neighbour) for neighbour in neighbours]
 
     max_mea = max((segment.mea for segment in segments), default=None)
-
-    # Determine safety if altitude provided
-    is_safe = None
-    if altitude is not None and max_mea is not None:
-        is_safe = altitude >= max_mea
-
-    # If altitude provided, filter out segments at or below that altitude
-    if altitude is not None:
-        segments = [s for s in segments if s.mea > altitude]
 
     return MeaResult(
         route=route,
         altitude=altitude,
         max_mea=max_mea,
-        segments=segments,
-        is_safe=is_safe,
+        segments=[s for s in segments if altitude is None or s.mea > altitude],
+        is_safe=_is_safe(altitude, max_mea, missing),
+        missing=missing,
+        off_airway=list(dict.fromkeys(off_airway)),
+        gnss_airways=list(dict.fromkeys(s.airway for s in segments if s.is_gnss)),
+        unclear_junctions=list(dict.fromkeys(unclear)),
+        read_as=list(dict.fromkeys(read_as)),
     )

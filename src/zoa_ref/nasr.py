@@ -82,6 +82,7 @@ class AirwayRestriction:
     moca: int | None  # Minimum Obstruction Clearance Altitude in feet
     mea_direction: str | None  # Compass word such as "NE", None when blank
     mea_opposite_direction: str | None
+    is_gnss: bool  # The MEA values are the GNSS ones, not the conventional ones
 
 
 # --- NASR Cycle and Download Management ---
@@ -669,6 +670,30 @@ def _parse_awy2_sequence(line: str) -> tuple[str, int] | None:
     return airway, int(seq_str)
 
 
+# Column ranges of the MEA, its direction, the opposite MEA and that one's direction
+_CONVENTIONAL_MEA_COLUMNS = (slice(74, 79), slice(79, 85), slice(85, 90), slice(90, 96))
+_GNSS_MEA_COLUMNS = (slice(217, 222), slice(222, 228), slice(228, 233), slice(233, 239))
+
+
+def _parse_awy_altitude(field: str) -> int | None:
+    """Read an altitude field in feet, None when blank."""
+    text = field.strip()
+    return int(text) if text.isdigit() else None
+
+
+def _awy1_mea_columns(line: str) -> tuple[tuple[slice, ...], bool]:
+    """Pick the MEA columns of an AWY1 record, and say whether they are GNSS ones.
+
+    The conventional MEA wins. The GNSS one is used only where there is no
+    conventional one, with its own opposite MEA and directions.
+    """
+    conventional = _parse_awy_altitude(line[_CONVENTIONAL_MEA_COLUMNS[0]])
+    gnss = _parse_awy_altitude(line[_GNSS_MEA_COLUMNS[0]])
+    if conventional is None and gnss is not None:
+        return _GNSS_MEA_COLUMNS, True
+    return _CONVENTIONAL_MEA_COLUMNS, False
+
+
 def _parse_awy1_record(line: str) -> tuple[str, AirwayRestriction] | None:
     """Parse an AWY.txt AWY1 record line for MEA/MOCA data.
 
@@ -681,6 +706,8 @@ def _parse_awy1_record(line: str) -> tuple[str, AirwayRestriction] | None:
     - Positions 85-90: MEA opposite direction (may be blank)
     - Positions 90-96: Direction of the opposite MEA (may be blank)
     - Positions 101-106: MOCA (5 digits or blank)
+    - Positions 217-239: the GNSS MEA, its direction, the opposite GNSS MEA and
+      that one's direction, laid out like positions 74-96
 
     Args:
         line: Raw AWY.txt record line
@@ -707,19 +734,13 @@ def _parse_awy1_record(line: str) -> tuple[str, AirwayRestriction] | None:
             return None
         sequence = int(seq_str)
 
-        # Extract MEA (positions 74-79)
-        mea_str = line[74:79].strip()
-        mea = int(mea_str) if mea_str and mea_str.isdigit() else None
-
-        # Extract MEA opposite direction (positions 85-90)
-        mea_opp_str = line[85:90].strip()
-        mea_opposite = (
-            int(mea_opp_str) if mea_opp_str and mea_opp_str.isdigit() else None
+        columns, is_gnss = _awy1_mea_columns(line)
+        mea_field, direction, opposite_field, opposite_direction = (
+            line[column] for column in columns
         )
-
-        # Extract MOCA (positions 101-106)
-        moca_str = line[101:106].strip()
-        moca = int(moca_str) if moca_str and moca_str.isdigit() else None
+        mea = _parse_awy_altitude(mea_field)
+        mea_opposite = _parse_awy_altitude(opposite_field)
+        moca = _parse_awy_altitude(line[101:106])
 
         # Skip if no altitude data at all
         if mea is None and mea_opposite is None and moca is None:
@@ -733,8 +754,9 @@ def _parse_awy1_record(line: str) -> tuple[str, AirwayRestriction] | None:
                 mea=mea,
                 mea_opposite=mea_opposite,
                 moca=moca,
-                mea_direction=_parse_awy_direction(line[79:85]),
-                mea_opposite_direction=_parse_awy_direction(line[90:96]),
+                mea_direction=_parse_awy_direction(direction),
+                mea_opposite_direction=_parse_awy_direction(opposite_direction),
+                is_gnss=is_gnss,
             ),
         )
 
@@ -874,35 +896,6 @@ def load_airway_data() -> AirwayData:
     except OSError as error:
         logger.warning("Could not read %s: %s", awy_file, error)
         return AirwayData({}, {}, {})
-
-
-def load_airway_restrictions() -> dict[str, dict[int, AirwayRestriction]]:
-    """Load MEA/MOCA restrictions for all airways from NASR data.
-
-    Returns:
-        Dict mapping airway designator to dict of sequence -> restriction.
-        Example: {"V23": {20: AirwayRestriction(...), 30: ...}}
-    """
-    return load_airway_data().restrictions
-
-
-def load_airways() -> dict[str, list[AirwayFix]]:
-    """Load all airways from NASR data.
-
-    Returns:
-        Dict mapping airway designator to ordered list of AirwayFix objects
-    """
-    return load_airway_data().airways
-
-
-def load_airway_sequences() -> dict[str, list[int]]:
-    """Load the sequence numbers of every point of every airway.
-
-    Returns:
-        Dict mapping airway designator to its sorted AWY2 sequence numbers,
-        including points that load_airways leaves out for lack of coordinates.
-    """
-    return load_airway_data().sequences
 
 
 def clear_nasr_cache() -> None:

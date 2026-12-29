@@ -17,12 +17,7 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sample commands (inbox request 20261229-062007 from info-tool-web), and by a user's pull request. All were reproduced on `main` at 4bd7925.
 
 
-- [ ] **do first: `zoa mea -a` says SAFE when part of the route has no MEA data.** `get_mea_for_route` in `src/zoa_ref/mea.py` judges only the segments it found, so `mea SAC V6 SWR V999 RNO -a 200` ignores V999. The web Terminal, by the owner's choice, prints INCOMPLETE and names the legs without data. From info-tool-web's inbox request 20261229-064922.
-
-  T and Q routes have no conventional MEA, so `mea` misses all of them. The same change reads their GNSS MEAs from AWY1 and marks them.
-
-  In the same change, drop `load_airway_restrictions`, `load_airway_sequences` and the deprecated aliases in `mea.py`: nothing uses them.
-- [ ] **`zoa mea` shows every minimum and maximum altitude in the data (owner).** Asked for on 2026-12-28: MOCA and any other altitude the FAA gives for an airway, such as MCA, MRA, MAA and the GNSS and DME/DME/IRU MEAs. Design, layout and column positions in [mea-altitudes.md](./mea-altitudes.md); the owner chose to print everything, always. Starts once the SAFE fix lands, since both edit `src/zoa_ref/mea.py`.
+- [ ] **`zoa mea` shows every minimum and maximum altitude in the data (owner).** Asked for on 2026-12-28: MOCA and any other altitude the FAA gives for an airway, such as MCA, MRA, MAA and the GNSS and DME/DME/IRU MEAs. Design, layout and column positions in [mea-altitudes.md](./mea-altitudes.md); the owner chose to print everything, always. The MEA itself, GNSS MEAs and the MOCA already print.
 
 - [ ] **A cut-off Chromium download breaks interactive mode for good.** `_chromium_already_installed` in `src/zoa_ref/playwright_bootstrap.py` checks only that the browser folder exists, so after an interrupted download the app crashes at every start and never downloads again. Look for Playwright's `INSTALLATION_COMPLETE` file instead. Found while measuring auto-update; a proposed test is in [auto-update-measurements.md](./auto-update-measurements.md).
 
