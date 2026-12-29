@@ -19,9 +19,6 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
 - [ ] **do first: `zoa mea` ignores MEAs that depend on direction.** `AirwayRestriction.mea_opposite` is parsed in `src/zoa_ref/nasr.py` and never used. It differs from `mea` on 845 segments and is higher on 500, such as V1 at sequence 160: 2,100 ft one way and 5,000 the other. The record's direction text says which way each applies.
 
   In the same change, read the border points that have no MEA record from AWY2: on V21, V387 and V440A the segment before one names the fix beyond the border.
-- [ ] **`zoa route` shows no LOA rules or real-world routes (#3).** The site now wraps two headings in their own container, so `_find_tables_after_h1` in `src/zoa_ref/routes.py` finds no table. PR #3 (jimpdx) fixes it, merges cleanly, passes its checks, and was tried against the live site: `route SFO LAX` lists 14 LOA rules and 20 real-world routes.
-
-  Left for a follow-up on top of it: its four tests skip unless Playwright's default browser folder is filled, since they don't look in `~/.zoa-ref/browsers`; and a section whose table can't be read should say so instead of "No routes found." The page shows a heading only when it has a table, so a heading without one is always a failure.
 
 ### NCT route lookup
 
@@ -34,6 +31,7 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
   At the merge, the design's decisions move into a subsystem doc, `docs/nct-route-lookup.md`, and both plan files are archived. They stay in the plan until then, since the feature isn't on `main`. The owner confirms the merge.
   - [ ] **At the merge, add the NCT route lookup to `docs/ARCHITECTURE.md`'s Task Index.** Five runs (about $28) read 15 to 21 files before editing because no entry document names `tools/extract_nct_routes.py` or `src/zoa_ref/nct_routes.py`; one row for the extractor and one for the lookup and checker, pointing at `docs/nct-route-lookup.md`. friction d2 zoa-reference-cli (harness retro 2026-11-15).
   - [ ] **Check the flow, complex and sector tables for a lost last row too.** On `feat/nct-xfer`, `build_grid` in `tools/extract_nct_routes.py` is also called directly for those tables (`:1608`, `:1672`), outside the check in `_handoff_grid`. Clipping the left border of the `sop_p6` complex table in a simulation dropped `Travis` with no error, since `_check_complete` tests only for empty. No table in SOP v1.13 or LOA CHG08 is known to hit this. Found by review of the extractor.
+  - [ ] **Refuse a reference table with a ruled row below its end.** On `feat/nct-xfer`, `_reference_grid` in `tools/extract_nct_routes.py` checks only for text within 15 pt, so a future SOP revision whose last row has deep top padding could lose it. A ruled-row check gave no false failure on SOP v1.13. Found by review of the extractor.
   - [ ] **Warn when reciprocal rows spell the same item differently.** On `feat/nct-xfer`, `woodside SQL` prints no conflict though Woodside's `OSI Heading 110` differs from the entry table's `OSI RV 110°`, because the entry row says `SQL GPS`, which isn't the same item (`_is_candidate` in `src/zoa_ref/nct_routes.py`). The errata list both as no-reciprocal lines. Found by review of `zoa xfer`.
   - [ ] **polish: hint at quoting a multi-word target.** On `feat/nct-xfer`, `zoa xfer grove San Jose` errors with `Unknown aircraft class 'Jose'`, which doesn't say to quote `San Jose`. Found by review of `zoa xfer`.
   - [ ] **polish: limit `Monterey Runway 10` to MRY.** On `feat/nct-xfer`, any Monterey complex member finds that row, so `zoa xfer licke SNS --flow SFOE` prints it, labelled, though it isn't SNS traffic. Found by review of `zoa xfer`.
@@ -41,6 +39,7 @@ Found by comparing the web Terminal (vzoa/info-tool-web) with the CLI on 125 sam
 
 ## Backlog
 
+- [ ] **Close a shared session's page in `finally`.** `do_route_lookup` and `do_atis_lookup` in `src/zoa_ref/commands.py` close the page only when nothing raises, so an unexpected error in interactive mode leaves it open. Found by the routes follow-up.
 - [ ] **Replace `nest_asyncio` before Python 3.16.** `enable_nested_event_loops` in `src/zoa_ref/input.py` is the only caller of `nest_asyncio.apply()`, which calls `asyncio.get_event_loop_policy` (`nest_asyncio.py:40`, `:71`), slated for removal in 3.16.
 
   Interactive mode needs it: with Playwright's sync API running, `session.prompt` fails with `asyncio.run() cannot be called from a running event loop` without the patch. One way out is running the prompt on its own thread. Found when moving the call out of module import.

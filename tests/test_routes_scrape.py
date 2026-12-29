@@ -3,11 +3,14 @@
 They run a local copy of the page's structure, not the live site.
 """
 
+import os
+
 import pytest
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 from zoa_ref import routes
+from zoa_ref.config import PLAYWRIGHT_BROWSERS_DIR
 
 CHECK = "<svg></svg>"
 LOA_RNAV = f"""<div><h1>LOA Routes</h1><button></button></div><div><table>
@@ -41,13 +44,17 @@ def _document(results: str) -> str:
 
 @pytest.fixture(scope="module")
 def browser():
-    with sync_playwright() as p:
-        try:
-            instance = p.chromium.launch()
-        except PlaywrightError as exc:
-            pytest.skip(f"Chromium is not installed: {exc}")
-        yield instance
-        instance.close()
+    with pytest.MonkeyPatch.context() as env:
+        # Only the app's startup points Playwright at where it installs Chromium.
+        if not os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
+            env.setenv("PLAYWRIGHT_BROWSERS_PATH", str(PLAYWRIGHT_BROWSERS_DIR))
+        with sync_playwright() as p:
+            try:
+                instance = p.chromium.launch()
+            except PlaywrightError as exc:
+                pytest.skip(f"Chromium is not installed: {exc}")
+            yield instance
+            instance.close()
 
 
 def _search(browser, results: str):
@@ -96,3 +103,90 @@ def test_button_with_nothing_to_show_is_not_waited_on(browser, capsys):
 
     assert result is not None
     assert "Timeout" not in capsys.readouterr().out
+
+
+def test_table_with_no_usable_row_is_unread(browser):
+    short = LOA_NO_RNAV.replace("<td>ZLA Overflights</td>", "")
+
+    result = _search(browser, TEC + short)
+
+    assert result.unread_sections == ["LOA Routes"]
+    assert result.loa_rules == []
+    assert [r.route for r in result.tec_aar_adr] == ["OAK FEVTA"]
+
+
+def test_table_with_only_a_header_is_empty_and_read(browser):
+    header_only = "<h1>LOA Routes</h1><table><tr><th>Route</th></tr></table>"
+
+    result = _search(browser, header_only)
+
+    assert result.loa_rules == []
+    assert result.unread_sections == []
+
+
+def test_failed_flights_keep_the_routes(browser):
+    dead_button = "<button>Show Individual Flights</button>"
+    page = REAL_WORLD[: REAL_WORLD.rindex("<button")] + dead_button
+
+    result = _search(browser, page)
+
+    assert [r.route for r in result.real_world] == ["SSTIK5 NTELL", "GAPP7 OSI"]
+    assert result.recent_flights == []
+    assert result.unread_sections == ["Individual Flights"]
+
+
+def test_failed_routes_keep_the_flights(browser):
+    short = REAL_WORLD.replace("<td>FL330</td>", "").replace(
+        "Show Infrequent Routes (1)", "Show Infrequent Routes (0)"
+    )
+
+    result = _search(browser, short)
+
+    assert result.real_world == []
+    assert [f.callsign for f in result.recent_flights] == ["SWA1"]
+    assert result.unread_sections == ["Real World Routes"]
+
+
+def _fail_loa_read(monkeypatch, error: Exception) -> None:
+    find = routes._find_tables_after_h1
+
+    def find_or_fail(page, heading):
+        if heading == "LOA Routes":
+            raise error
+        return find(page, heading)
+
+    monkeypatch.setattr(routes, "_find_tables_after_h1", find_or_fail)
+
+
+def test_playwright_error_names_the_section(browser, monkeypatch):
+    _fail_loa_read(monkeypatch, PlaywrightError("element was detached"))
+
+    result = _search(browser, TEC + LOA_RNAV + REAL_WORLD)
+
+    assert result.unread_sections == ["LOA Routes"]
+    assert [r.route for r in result.tec_aar_adr] == ["OAK FEVTA"]
+    assert [r.route for r in result.real_world] == ["SSTIK5 NTELL", "GAPP7 OSI"]
+    assert [f.callsign for f in result.recent_flights] == ["SWA1"]
+
+
+def test_other_errors_propagate(browser, monkeypatch):
+    _fail_loa_read(monkeypatch, ValueError("bug"))
+
+    with pytest.raises(ValueError, match="bug"):
+        _search(browser, TEC + LOA_RNAV)
+
+
+def test_heading_without_a_table_is_unread(browser):
+    result = _search(browser, TEC + "<h1>LOA Routes</h1>" + REAL_WORLD)
+
+    assert result.unread_sections == ["LOA Routes"]
+    assert result.loa_rules == []
+    assert [r.route for r in result.tec_aar_adr] == ["OAK FEVTA"]
+    assert [r.route for r in result.real_world] == ["SSTIK5 NTELL", "GAPP7 OSI"]
+
+
+def test_absent_sections_are_not_unread(browser):
+    result = _search(browser, "")
+
+    assert result.loa_rules == []
+    assert result.unread_sections == []

@@ -13,7 +13,7 @@ from .metar import MetarInfo
 from .navaids import NavaidSearchResult
 from .positions import PositionSearchResult
 from .procedures import ProcedureMatch
-from .routes import RouteSearchResult
+from .routes import FLIGHTS_HEADING, RouteSearchResult
 from .scratchpads import ScratchpadFacility, ScratchpadResult
 
 
@@ -37,12 +37,32 @@ def print_table_empty(title: str, message: str) -> None:
     click.echo()
 
 
+def _report_unread_sections(result: RouteSearchResult, show_flights: bool) -> bool:
+    """Name each unread section whose content was asked for, on stderr.
+
+    Returns:
+        True if any was named.
+    """
+    asked = [
+        heading
+        for heading in result.unread_sections
+        if show_flights or heading != FLIGHTS_HEADING
+    ]
+    for heading in asked:
+        click.echo(
+            f'Couldn\'t read the "{heading}" section of the routes page.', err=True
+        )
+    return bool(asked)
+
+
 def display_routes(
     result: RouteSearchResult,
     max_real_world: int | None = 5,
     show_flights: bool = False,
 ) -> None:
     """Display route search results in formatted CLI output."""
+    any_unread = _report_unread_sections(result, show_flights)
+
     # Check if all results are empty
     has_any = (
         result.tec_aar_adr
@@ -52,7 +72,8 @@ def display_routes(
     )
 
     if not has_any:
-        click.echo("\nNo routes found.")
+        if not any_unread:
+            click.echo("\nNo routes found.")
         return
 
     click.echo()
