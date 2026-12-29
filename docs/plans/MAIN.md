@@ -12,25 +12,9 @@ Fresh agents: start here, work top-down (current focus → next up → backlog).
 
   The mechanism is measured and chosen: a new version is unpacked beside the installed one, which starts it. Steps 1 (tested, uninterrupted releases that carry their commit) and 2 (the rules in [auto-update-invariants.md](./auto-update-invariants.md)) are done, step 1 on `feat/auto-update`. Step 3, the hand-over at start, is built and waits for one fix round: the `wip:` commit on `auto-update-step3`, with the review's findings and the decisions in `docs/plans/auto-update-step3-fixes.md` there.
 
-### NCT route lookup
-
-- [ ] **NCT entry and exit route lookup (`zoa xfer`, `zoa flow`).** `branch: feat/nct-xfer` (#2). Design in [nct-route-lookup.md](./nct-route-lookup.md): a reviewed data file from the NCT SOP and NCT-ZOA LOA, a terse typed lookup for use on position, a persistent flow setting and a reciprocal checker for errata.
-
-  The owner approved the design on 2026-11-08 and asked for all seven Steps, pausing for the data review. All seven are on `feat/nct-xfer` and ship with #2: the extractor, the reviewed data (rulings in `docs/plans/nct-data-rulings.md` on the branch), the core and reciprocal checker (errata in `docs/nct-errata.md`), `zoa xfer`, `zoa flow`, the symbols, combine chains and P-ACP lines, and the warning when a downloaded SOP or LOA is not the reviewed one.
-
-  What is left is merging `origin/main` into the branch, which conflicts in `cli.py`, `commands.py`, `display.py` and the docs, and then the owner's own try of the branch: they asked on 2026-12-29 to try it before PR #2 merges.
-
-  The answer rules for `zoa xfer`, owner rulings included, are under "Decisions" in [nct-route-lookup.md](./nct-route-lookup.md).
-
-  At the merge, the design's decisions move into a subsystem doc, `docs/nct-route-lookup.md`, and both plan files are archived. They stay in the plan until then, since the feature isn't on `main`. The owner confirms the merge.
-  - [ ] **At the merge, add the NCT route lookup to `docs/ARCHITECTURE.md`'s Task Index.** Five runs (about $28) read 15 to 21 files before editing because no entry document names `tools/extract_nct_routes.py` or `src/zoa_ref/nct_routes.py`; one row for the extractor and one for the lookup and checker, pointing at `docs/nct-route-lookup.md`. friction d2 zoa-reference-cli (harness retro 2026-11-15).
-  - [x] **Warn when reciprocal rows spell the same item differently.** Landed on `feat/nct-xfer`, ships with #2.
-  - [x] **polish: hint at quoting a multi-word target.** Landed on `feat/nct-xfer`, ships with #2.
-  - [x] **polish: limit `Monterey Runway 10` to MRY.** Landed on `feat/nct-xfer`, ships with #2.
-  - [x] **Refuse a reference table with a ruled row below its end.** Landed on `feat/nct-xfer`, ships with #2.
-
 ## Backlog
 
+- [ ] **Take the NCT lookup further.** Ideas kept from its design, none settled: look up by callsign through the VATSIM data feed, naming who is online in a combine chain; trace a whole flight through NCT and out to ZOA; print sector cards or practice drills from the same data; read the sector shapes from the SOP's diagrams, to name the first sector entered. What the lookup does today is in [`../nct-route-lookup.md`](../nct-route-lookup.md).
 - [ ] **Forget a failed CIFP load instead of keeping it for the session.** One dropped CIFP download makes fixes, airports and procedures look unknown until an interactive session restarts, because the `lru_cache`d loaders keep the empty result: `waypoints.py` (three loaders), `cifp.py` (`get_navaids` and the other cached readers) and `get_airway` in `airways.py`, which also keeps an airway built without its navaids. Chart-name completion has the same fault: `ChartListCache` fetches each airport once, at startup.
 
   `_load_navaid_data` in `nasr.py` shows the rule to follow: keep only a good load, and try a failed one again after a minute or once the file exists. Found by review of the dropped-download fix.

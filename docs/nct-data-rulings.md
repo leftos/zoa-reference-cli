@@ -1,8 +1,8 @@
 # NCT data review: rulings
 
-Rulings on the cells the agent review of the draft in [nct-route-lookup.md](./nct-route-lookup.md) couldn't settle from the page. The review compared all 967 draft rows, the P-ACP lines and the general tables with the page images. It found no printed row missing, and no misread in a row without a doubt. Pages are PDF pages, in SOP v1.13 and LOA CHG08.
+Rulings on the cells of the NCT SOP and NCT-ZOA LOA that can't be settled from the page alone. Read this before reviewing a new version of either document: compare the extractor's draft rows, P-ACP lines and general tables with the page images, apply these rulings, and add one for each new doubtful cell. Pages are PDF pages, and the reviewed versions are in the `source` block of `src/zoa_ref/data/nct_routes.json`.
 
-A later document version gets the same review, and these rulings are its starting point.
+The review's output is `tools/nct_corrections.json`, applied by `tools/apply_nct_review.py`. How the data is made and used is in [nct-route-lookup.md](nct-route-lookup.md), and the discrepancies found are listed in [nct-errata.md](nct-errata.md).
 
 ## Decided by question
 
@@ -21,7 +21,7 @@ A later document version gets the same review, and these rulings are its startin
 
 ## Accepted rulings
 
-The owner accepted these as proposed. Page discrepancies also go on the errata list.
+These were accepted as proposed. Page discrepancies also go on the errata list.
 
 | # | Cell | Page | Proposed |
 |---|---|---|---|

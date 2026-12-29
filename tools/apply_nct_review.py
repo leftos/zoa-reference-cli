@@ -3,7 +3,7 @@
 
 Dev-only. Applies a committed list of corrections to one exact draft: the first
 op binds the list to that draft's hash, so a re-extract from a new document
-version fails loud and gets a new review (docs/plans/nct-data-rulings.md is its
+version fails loud and gets a new review (docs/nct-data-rulings.md is its
 starting point). Each later op also guards on the value it expects to find. The
 output is written by the extractor's own writer, so the two formats can't drift.
 Each reviewed PDF is stamped into ``source`` by name and SHA-256.
@@ -31,7 +31,7 @@ from types import ModuleType
 from typing import Any
 
 EXTRACTOR = Path(__file__).resolve().parent / "extract_nct_routes.py"
-RULINGS_DOC = "docs/plans/nct-data-rulings.md"
+RULINGS_DOC = "docs/nct-data-rulings.md"
 
 SETTABLE_FLOWS = frozenset(
     {"SFOW", "SFOE", "SFO10", "SFO19", "SMFS", "SMFN", "RNOS", "RNON", "OAKE", "SJCE"}

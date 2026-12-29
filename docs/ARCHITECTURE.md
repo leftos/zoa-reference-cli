@@ -25,13 +25,13 @@ The rule that shapes it: command logic lives once in `commands.py`, and both the
 | Change the standalone build or release | `build_exe.py` → `.github/workflows/release.yml` → `src/zoa_ref/playwright_bootstrap.py` | none |
 | Prove an install route ships the data file | `pyproject.toml` (package data) → `build_exe.py` (`--add-data`) → run `zoa xfer morgan SFO J` from a built wheel and from the frozen exe, which needs no browser | none |
 | Change the checkout install or `run.py` | `install.py` (`ensure_installed`, `choose_bin_dir`, `offer_aliases`) → `run.py` → `tests/test_install.py` | [`../README.md`](../README.md) (From a checkout) |
-| Change how NCT handoff data is drafted from the PDFs | `tools/extract_nct_routes.py` (`capture_pdf`, then `normalize`) → `tests/test_extract_nct_routes.py` → `tests/fixtures/nct_extract/` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
-| Correct a value in the NCT data, or review a new SOP or LOA version | `tools/nct_corrections.json` → `tools/apply_nct_review.py` (`--sop`, `--loa`: the PDFs as downloaded) → `src/zoa_ref/data/nct_routes.json` → `tests/test_apply_nct_review.py`, `tests/test_nct_routes_data.py` | [`plans/nct-data-rulings.md`](plans/nct-data-rulings.md) |
-| Tell whether a source PDF changed, or stamp a new version | `src/zoa_ref/data/nct_routes.json` (`source`) → `tools/apply_nct_review.py` (`stamp_source`) → `src/zoa_ref/cache.py` (`get_newest_procedure_pdf`) → `src/zoa_ref/nct_routes.py` (`stale_documents`) → `src/zoa_ref/commands.py` (`_stale_document_notices`) → `tests/test_nct_stale_source.py` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
-| Change which NCT rows apply under a flow, or how conflicts are judged | `src/zoa_ref/nct_routes.py` → `tests/test_nct_routes.py` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
-| Change what `zoa xfer` answers or how it prints | `src/zoa_ref/nct_routes.py` (`lookup`) → `src/zoa_ref/display.py` (`format_xfer_line`, `display_xfer`) → `src/zoa_ref/commands.py` (`do_xfer_lookup`, `_printed_answer`) → the five command registries → `tests/test_nct_xfer.py`, `tests/test_nct_pacp.py` | [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md) |
-| Change how the NCT flows are stored, shown or set (`zoa flow`) | `src/zoa_ref/flow_setting.py` → `src/zoa_ref/commands.py` (`do_flow`, `resolve_xfer_flows`) → `tests/test_flow_setting.py`, `tests/test_flow_setting_lock.py` | none |
-| Regenerate the NCT errata list | `tools/check_nct_reciprocals.py` → `tools/nct_errata_known.md` (the hand-found items) → `docs/nct-errata.md` (generated) → `tests/test_check_nct_reciprocals.py` | [`nct-errata.md`](nct-errata.md) |
+| Change how NCT handoff data is drafted from the PDFs | `tools/extract_nct_routes.py` (`capture_pdf`, then `normalize`) → `tests/test_extract_nct_routes.py` → `tests/fixtures/nct_extract/` | [`nct-route-lookup.md`](nct-route-lookup.md) |
+| Correct a value in the NCT data, or review a new SOP or LOA version | `tools/nct_corrections.json` → `tools/apply_nct_review.py` (`--sop`, `--loa`: the PDFs as downloaded) → `src/zoa_ref/data/nct_routes.json` → `tests/test_apply_nct_review.py`, `tests/test_nct_routes_data.py` | [`nct-data-rulings.md`](nct-data-rulings.md) |
+| Tell whether a source PDF changed, or stamp a new version | `src/zoa_ref/data/nct_routes.json` (`source`) → `tools/apply_nct_review.py` (`stamp_source`) → `src/zoa_ref/cache.py` (`get_newest_procedure_pdf`) → `src/zoa_ref/nct_routes.py` (`stale_documents`) → `src/zoa_ref/commands.py` (`_stale_document_notices`) → `tests/test_nct_stale_source.py` | [`nct-route-lookup.md`](nct-route-lookup.md) |
+| Change which NCT rows apply under a flow, or how conflicts are judged | `src/zoa_ref/nct_routes.py` → `tests/test_nct_routes.py` | [`nct-route-lookup.md`](nct-route-lookup.md) |
+| Change what `zoa xfer` answers or how it prints | `src/zoa_ref/nct_routes.py` (`lookup`) → `src/zoa_ref/display.py` (`format_xfer_line`, `display_xfer`) → `src/zoa_ref/commands.py` (`do_xfer_lookup`, `_printed_answer`) → the five command registries → `tests/test_nct_xfer.py`, `tests/test_nct_pacp.py` | [`nct-route-lookup.md`](nct-route-lookup.md) |
+| Change how the NCT flows are stored, shown or set (`zoa flow`) | `src/zoa_ref/flow_setting.py` → `src/zoa_ref/commands.py` (`do_flow`, `resolve_xfer_flows`) → `tests/test_flow_setting.py`, `tests/test_flow_setting_lock.py` | [`nct-route-lookup.md`](nct-route-lookup.md) |
+| Regenerate the NCT errata list | `tools/check_nct_reciprocals.py` → `tools/nct_errata_known.md` (the hand-found items) → `docs/nct-errata.md` (generated) → `tests/test_check_nct_reciprocals.py` | [`nct-route-lookup.md`](nct-route-lookup.md) |
 
 ## Layers
 
@@ -65,7 +65,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 
 ## Integration Footguns
 
-- **NCT corrections are bound to one draft.** `tools/nct_corrections.json` opens with an `expect_draft` hash, so any change to the extractor's output fails `tools/apply_nct_review.py` until the draft is reviewed again and the hash updated. A new document version needs that review; `docs/plans/nct-data-rulings.md` is its starting point.
+- **NCT corrections are bound to one draft.** `tools/nct_corrections.json` opens with an `expect_draft` hash, so any change to the extractor's output fails `tools/apply_nct_review.py` until the draft is reviewed again and the hash updated. A new document version needs that review; `docs/nct-data-rulings.md` is its starting point.
 - **The source stamp hashes the PDF as downloaded.** `stale_documents` and `tools/apply_nct_review.py` use the files under `procedures/pdfs/<cycle>/`; the renamed copies under `processed/` are rewritten and never match.
 - **The errata list is generated and compared byte for byte.** `docs/nct-errata.md` is never edited by hand, and `tests/test_check_nct_reciprocals.py` fails when it is stale. A change to `src/zoa_ref/data/nct_routes.json`, to the matching in `nct_routes.py` or to `tools/nct_errata_known.md` needs `tools/check_nct_reciprocals.py` rerun.
 - **`rows_for` needs every row.** It decides which tables a specific flow displaces from the rows it is given, so passing it a pre-filtered list changes the answer. A lookup narrows with `applicable_rows` over all rows and filters by sector, destination or class afterwards, and judges a row's conflicts with `conflicts_in_file`, which reads the whole packaged file for the same reason.
@@ -145,8 +145,8 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - [`GLOSSARY.md`](GLOSSARY.md): project-specific terms.
 - [`mea-altitudes.md`](mea-altitudes.md): what `zoa mea` prints and how it reads the FAA's airway records.
 - [`plans/MAIN.md`](plans/MAIN.md): the plan index.
-- [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md): design for the NCT entry and exit route lookup.
-- [`plans/nct-data-rulings.md`](plans/nct-data-rulings.md): the owner's rulings on the NCT data, the starting point for reviewing a new document version.
+- [`nct-route-lookup.md`](nct-route-lookup.md): what `zoa xfer` and `zoa flow` answer and why, and how the NCT data is made.
+- [`nct-data-rulings.md`](nct-data-rulings.md): rulings on the NCT data, the starting point for reviewing a new document version.
 - [`nct-errata.md`](nct-errata.md): generated list of NCT SOP and LOA cells that disagree with their reciprocal, rows with no reciprocal and the items found by hand.
 - [`plans/archive/cifp-parser-drift-from-yaat.md`](plans/archive/cifp-parser-drift-from-yaat.md): CIFP parser parity review against YAAT, with the resolution log.
 - [`../CLAUDE.md`](../CLAUDE.md): overview, install and test commands, and the parity and checkout-install rules.
