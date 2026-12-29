@@ -781,10 +781,8 @@ def _refuse_dropped_text_below(page: Page, grid: Grid, stop: float) -> None:
         )
 
 
-def _handoff_grid(page: Page, header: Header, limit: float) -> Grid:
-    """Build a handoff table's grid, refusing one whose left border stopped above more rows."""
-    grid = build_grid(page, header, limit)
-    stop = _stop_below(page, grid.bottom, limit)
+def _refuse_ruled_row_below(page: Page, grid: Grid, stop: float) -> None:
+    """Refuse a page with a ruled row between the table's end and ``stop``."""
     for y, rules in _cluster_rules(page, (grid.bottom, stop)).items():
         crossed = sum(1 for band in grid.bands if _covers_band(rules, band))
         if crossed >= MIN_GRID_COLUMNS:
@@ -792,14 +790,27 @@ def _handoff_grid(page: Page, header: Header, limit: float) -> Grid:
                 f"p{page['number']}: a ruled row at y={y} sits below where the table's "
                 "left border stops, so its rows would be lost"
             )
+
+
+def _handoff_grid(page: Page, header: Header, limit: float) -> Grid:
+    """Build a handoff table's grid, refusing one whose left border stopped above more rows."""
+    grid = build_grid(page, header, limit)
+    stop = _stop_below(page, grid.bottom, limit)
+    _refuse_ruled_row_below(page, grid, stop)
     _refuse_dropped_text_below(page, grid, stop)
     return grid
 
 
 def _reference_grid(page: Page, header: Header) -> Grid:
-    """Build a reference table's grid, refusing one with a line of text just below its end."""
+    """Build a reference table's grid, refusing one with a row or text just below its end.
+
+    A second ruled table below it with no title or heading between stops the run too,
+    since the two can't be told apart.
+    """
     grid = build_grid(page, header, NO_LIMIT)
-    ceiling = min(_stop_below(page, grid.bottom, NO_LIMIT), FOOTER_TOP)
+    stop = _stop_below(page, grid.bottom, NO_LIMIT)
+    ceiling = min(stop, FOOTER_TOP)
+    _refuse_ruled_row_below(page, grid, stop)
     past = [word for word in page["words"] if _center_y(word) >= grid.bottom]
     for line in text_lines(past):
         if line.top < ceiling and line.top - grid.bottom < ROW_TEXT_REACH:

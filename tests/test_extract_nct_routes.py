@@ -704,6 +704,94 @@ def test_text_inside_the_row_reach_below_a_reference_table_is_refused() -> None:
         extractor.extract_complexes([page])
 
 
+def test_ruled_row_below_a_reference_table_is_refused() -> None:
+    """The last row's text sits past the reach of the text check, so only its rule shows it."""
+    page = _clip_border(_sop_page(6), 36.2, 569.9)
+    page["words"] = [
+        {**word, "top": 585.5, "bottom": 597.5} if 570.0 < word["top"] < 588.0 else word
+        for word in page["words"]
+    ]
+    with pytest.raises(extractor.ExtractError, match="p6:"):
+        extractor.extract_complexes([page])
+
+
+def test_rule_across_one_column_below_a_reference_table_is_allowed() -> None:
+    page = _complex_page(200.0)
+    page["h_edges"].append({"y": 170.0, "x0": 50.0, "x1": 200.0})
+    assert extractor.extract_complexes([page]) == {"Bay": ["SFO", "OAK"]}
+
+
+def _complex_table(name: str) -> dict[str, Any]:
+    """Build a one-row complex table."""
+    return _table_page(
+        "Airport Complexes",
+        headers=("COMPLEX", "AIRPORTS"),
+        edges=(50.0, 200.0, 400.0),
+        rows_of_cells=((name, "SFO, OAK"),),
+    )
+
+
+def _complex_table_missing_a_row() -> dict[str, Any]:
+    """Build a complex table whose left border stops above its ruled last row."""
+    page = _table_page(
+        "Airport Complexes",
+        headers=("COMPLEX", "AIRPORTS"),
+        edges=(50.0, 200.0, 400.0),
+        rows_of_cells=(("Bay", "SFO, OAK"), ("Delta", "SMF, SAC")),
+    )
+    last_row_top = HEADER_BOTTOM + ROW_HEIGHT
+    for word in page["words"]:
+        if word["top"] > last_row_top:
+            word.update(top=last_row_top + 16.0, bottom=last_row_top + 26.0)
+    return _clip_border(page, 50.0, last_row_top)
+
+
+def _stacked(
+    upper: dict[str, Any], lower: dict[str, Any], drop: float
+) -> dict[str, Any]:
+    """Put the table of ``lower``, without its title and heading, ``drop`` pt down ``upper``."""
+    upper["words"] += [
+        {**word, "top": word["top"] + drop, "bottom": word["bottom"] + drop}
+        for word in lower["words"]
+        if word["top"] >= TABLE_TOP
+    ]
+    upper["h_edges"] += [{**edge, "y": edge["y"] + drop} for edge in lower["h_edges"]]
+    upper["v_edges"] += [
+        {**edge, "top": edge["top"] + drop, "bottom": edge["bottom"] + drop}
+        for edge in lower["v_edges"]
+    ]
+    return upper
+
+
+def test_ruled_row_lost_at_the_foot_of_a_page_is_refused() -> None:
+    """The lost row's rule sits at y=738, just above the footer."""
+    page = _stacked(_blank_page(40), _complex_table_missing_a_row(), 563.0)
+    with pytest.raises(extractor.ExtractError, match="p40: a ruled row at y=738"):
+        extractor.extract_complexes([page])
+
+
+def test_two_reference_tables_with_no_heading_between_are_refused() -> None:
+    page = _stacked(_complex_table("Bay"), _complex_table("Delta"), 65.0)
+    with pytest.raises(extractor.ExtractError, match="p40: a ruled row"):
+        extractor.extract_complexes([page])
+
+
+@pytest.mark.parametrize(
+    ("upper", "lower"),
+    [
+        (_complex_table_missing_a_row, lambda: _complex_table("North")),
+        (lambda: _complex_table("North"), _complex_table_missing_a_row),
+    ],
+    ids=["first table", "last table"],
+)
+def test_ruled_row_lost_from_one_of_two_reference_tables_is_refused(
+    upper: Any, lower: Any
+) -> None:
+    page = _stacked(upper(), lower(), 95.0)
+    with pytest.raises(extractor.ExtractError, match="p40: a ruled row"):
+        extractor.extract_complexes([page])
+
+
 def test_untouched_reference_captures_extract() -> None:
     assert extractor.extract_complexes([_sop_page(6)])
     assert extractor.extract_flows([_sop_page(7)])
