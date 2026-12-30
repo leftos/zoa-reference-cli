@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from zoa_ref.cifp import get_terminal_waypoints, _parse_arinc_lat, _parse_arinc_lon
 
 
@@ -28,6 +30,7 @@ def test_blank_returns_none():
     assert _parse_arinc_lon("          ") is None
 
 
+@pytest.mark.usefixtures("ksfo_cifp")
 def test_terminal_waypoints_ksfo_lookup():
     """KSFO ARCHI waypoint should resolve to ~37.49°N / -121.87°W."""
     waypoints = get_terminal_waypoints("KSFO")

@@ -7,9 +7,46 @@ constructs the exact 132-column primary record it needs.
 
 from __future__ import annotations
 
+import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
+
+from zoa_ref.cifp import get_navaids, get_terminal_waypoints
+from zoa_ref.nasr import NavaidInfo
+
+# KSFO records copied from the FAA CIFP file: the I28L and H28RY approaches, the
+# terminal waypoints, the OSI and SFO VHF navaids and one NDB.
+KSFO_CIFP = Path(__file__).parent / "data" / "cifp_ksfo.txt"
+
+
+@pytest.fixture(autouse=True)
+def _no_downloads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail any test that would download, whatever this machine has cached."""
+
+    def refuse(
+        url: str | urllib.request.Request, *args: object, **kwargs: object
+    ) -> NoReturn:
+        address = getattr(url, "full_url", url)
+        raise AssertionError(f"a test tried to download {address}")
+
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+    # metar.py holds its own reference to urlopen.
+    monkeypatch.setattr("zoa_ref.metar.urlopen", refuse)
+
+
+@pytest.fixture
+def ksfo_cifp(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Point the CIFP reader at the KSFO extract and drop what it cached."""
+    loaders = (get_navaids, get_terminal_waypoints)
+    for loader in loaders:
+        loader.cache_clear()
+    monkeypatch.setattr("zoa_ref.cifp.ensure_cifp_data", lambda: KSFO_CIFP)
+    yield
+    for loader in loaders:
+        loader.cache_clear()
 
 
 def make_cifp_line(
@@ -128,6 +165,31 @@ def make_cifp_line(
     put(128, 132, cycle_data)
 
     return "".join(line)
+
+
+@pytest.fixture
+def bearing_points(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Serve KSMF and SUU as fixed data, so a bearing test downloads nothing."""
+    # The CLI's startup leaves a browsers path the user set alone, so it installs no Chromium.
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path))
+    suu = NavaidInfo(
+        ident="SUU",
+        navaid_type="TACAN",
+        name="TRAVIS",
+        city="",
+        state="",
+        latitude=38.245559166666666,
+        longitude=-121.94507611111112,
+    )
+    indexes = ({suu.ident: [suu]}, {suu.name: [suu]})
+    monkeypatch.setattr("zoa_ref.nasr._build_navaid_indexes", lambda: indexes)
+    monkeypatch.setattr("zoa_ref.nasr._load_navaid_data", lambda: [suu])
+    monkeypatch.setattr(
+        "zoa_ref.waypoints._load_airport_references",
+        lambda: {"KSMF": (38.69544444444444, -121.59077777777777)},
+    )
+    monkeypatch.setattr("zoa_ref.waypoints._load_terminal_waypoints", dict)
+    monkeypatch.setattr("zoa_ref.waypoints._load_enroute_waypoints", dict)
 
 
 @pytest.fixture

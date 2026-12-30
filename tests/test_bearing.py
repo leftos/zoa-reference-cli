@@ -15,6 +15,8 @@ from zoa_ref.waypoints import (
     initial_bearing_deg,
 )
 
+pytestmark = pytest.mark.usefixtures("bearing_points")
+
 
 # ---------------------------------------------------------------------------
 # initial_bearing_deg — pure math, no external data
@@ -100,7 +102,7 @@ def test_cardinal_360_wraps_to_north():
 
 
 # ---------------------------------------------------------------------------
-# calculate_bearing — requires CIFP/NASR data
+# calculate_bearing — on the bearing_points fixture data
 # ---------------------------------------------------------------------------
 
 
@@ -110,10 +112,7 @@ def test_ksmf_to_suu_bearing():
     SUU was incorrectly described as 'east of SMF'; this regression guard
     ensures the bearing is SSW, not east.
     """
-    try:
-        bearing_deg, from_type, to_type = calculate_bearing("KSMF", "SUU")
-    except Exception as exc:
-        pytest.skip(f"Reference data unavailable: {exc}")
+    bearing_deg, from_type, to_type = calculate_bearing("KSMF", "SUU")
 
     assert 195 <= bearing_deg <= 230, f"Expected ~212°, got {bearing_deg:.1f}°"
 
@@ -136,10 +135,7 @@ def test_calculate_bearing_unknown_to():
 
 def test_calculate_bearing_returns_three_tuple():
     """Return value is (float, str, str)."""
-    try:
-        result = calculate_bearing("KSMF", "SUU")
-    except Exception as exc:
-        pytest.skip(f"Reference data unavailable: {exc}")
+    result = calculate_bearing("KSMF", "SUU")
 
     assert len(result) == 3
     bearing_deg, from_type, to_type = result
@@ -157,10 +153,7 @@ def test_compute_distance_has_bearing_fields():
     """DistanceResult must carry bearing_deg and cardinal after augmentation."""
     from zoa_ref.distance import compute_distance
 
-    try:
-        result = compute_distance("KSMF", "SUU")
-    except Exception as exc:
-        pytest.skip(f"Reference data unavailable: {exc}")
+    result = compute_distance("KSMF", "SUU")
 
     assert hasattr(result, "bearing_deg")
     assert hasattr(result, "cardinal")
@@ -173,10 +166,7 @@ def test_compute_distance_bearing_matches_cardinal():
     """The cardinal field in DistanceResult must be consistent with bearing_deg."""
     from zoa_ref.distance import compute_distance
 
-    try:
-        result = compute_distance("KSMF", "SUU")
-    except Exception as exc:
-        pytest.skip(f"Reference data unavailable: {exc}")
+    result = compute_distance("KSMF", "SUU")
 
     assert cardinal_from_bearing(result.bearing_deg) == result.cardinal
 
@@ -190,10 +180,7 @@ def test_compute_bearing_ksmf_to_suu():
     """compute_bearing for KSMF->SUU must report SSW direction."""
     from zoa_ref.distance import compute_bearing
 
-    try:
-        result = compute_bearing("KSMF", "SUU")
-    except Exception as exc:
-        pytest.skip(f"Reference data unavailable: {exc}")
+    result = compute_bearing("KSMF", "SUU")
 
     assert result.bearing_deg == pytest.approx(211.8, abs=1.0)
     assert result.cardinal == "SSW"

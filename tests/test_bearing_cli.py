@@ -7,6 +7,8 @@ from click.testing import CliRunner
 
 from zoa_ref.cli import main
 
+pytestmark = pytest.mark.usefixtures("bearing_points")
+
 
 @pytest.fixture()
 def runner() -> CliRunner:
@@ -21,13 +23,6 @@ def runner() -> CliRunner:
 def test_distance_command_success(runner: CliRunner):
     """distance KSMF SUU prints distance and bearing lines."""
     result = runner.invoke(main, ["distance", "KSMF", "SUU"])
-    if result.exit_code != 0 and "Unknown identifier" not in (
-        result.output + str(result.exception)
-    ):
-        pytest.skip("Reference data unavailable")
-    if "Unknown identifier" in result.output:
-        pytest.skip("Reference data unavailable")
-
     assert result.exit_code == 0
     assert "From:" in result.output
     assert "To:" in result.output
@@ -39,9 +34,6 @@ def test_distance_command_success(runner: CliRunner):
 def test_distance_command_output_contains_ssw(runner: CliRunner):
     """distance KSMF SUU bearing line must contain SSW (regression guard)."""
     result = runner.invoke(main, ["distance", "KSMF", "SUU"])
-    if result.exit_code != 0:
-        pytest.skip("Reference data unavailable")
-
     assert "SSW" in result.output, f"Expected SSW in output, got:\n{result.output}"
 
 
@@ -65,13 +57,6 @@ def test_distance_command_missing_args(runner: CliRunner):
 def test_bearing_command_success(runner: CliRunner):
     """bearing KSMF SUU prints bearing and distance lines."""
     result = runner.invoke(main, ["bearing", "KSMF", "SUU"])
-    if result.exit_code != 0 and "Unknown identifier" not in (
-        result.output + str(result.exception)
-    ):
-        pytest.skip("Reference data unavailable")
-    if "Unknown identifier" in result.output:
-        pytest.skip("Reference data unavailable")
-
     assert result.exit_code == 0
     assert "From:" in result.output
     assert "To:" in result.output
@@ -83,9 +68,6 @@ def test_bearing_command_success(runner: CliRunner):
 def test_bearing_command_output_contains_ssw(runner: CliRunner):
     """bearing KSMF SUU must show SSW direction (regression guard)."""
     result = runner.invoke(main, ["bearing", "KSMF", "SUU"])
-    if result.exit_code != 0:
-        pytest.skip("Reference data unavailable")
-
     assert "SSW" in result.output, f"Expected SSW in output, got:\n{result.output}"
 
 

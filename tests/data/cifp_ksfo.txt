@@ -1,0 +1,146 @@
+SUSAD        OSI   K2011390VDLW N37233300W122165269    N37233365W122165463E0170022701     NARWOODSIDE                      256991706
+SUSAD        SFO   K2011580VDLW N37371015W122222602    N37371015W122222602E0170000061     NARSAN FRANCISCO                 258362609
+SUSADB       AA    K3003650HOLW N47003259W096485466                       E0040           NARKENIE                         268681805
+SUSAP KSFOK2CADDMM K20    W     N37461570W121423091                       E0128     NAR           ADDMM                    148232605
+SUSAP KSFOK2CALWYS K20    W     N37380031W120573395                       E0126     NAR           ALWYS                    148242605
+SUSAP KSFOK2CANJEE K20    C     N36444663W121575361                       E0126     NAR           ANJEE                    148252605
+SUSAP KSFOK2CAPODE K20    W     N37392651W122271704                       E0128     NAR           APODE                    148262605
+SUSAP KSFOK2CARCHI K20    C     N37292687W121523195                       E0127     NAR           ARCHI                    148272605
+SUSAP KSFOK2CARRTU K20    W     N37440104W121301076                       E0127     NAR           ARRTU                    148282605
+SUSAP KSFOK2CAXMUL K20    C     N37341745W122152591                       E0128     NAR           AXMUL                    148292605
+SUSAP KSFOK2CBARTN K20    R     N37325437W122050197                       E0128     NAR           BARTN                    148302605
+SUSAP KSFOK2CBCEEE K20    W     N37445874W121535782                       E0128     NAR           BCEEE                    148312605
+SUSAP KSFOK2CBDEGA K20    W     N37492289W122353192                       E0129     NAR           BDEGA                    148322605
+SUSAP KSFOK2CBGGLO K20    W     N38132852W122460302                       E0130     NAR           BGGLO                    148332605
+SUSAP KSFOK2CBOLDR K20    C     N37101519W122043420                       E0127     NAR           BOLDR                    148342605
+SUSAP KSFOK2CCEPIN K20    C     N37320943W122102235                       E0128     NAR           CEPIN                    148352605
+SUSAP KSFOK2CCFFJX K20    A     N37382090W122172760                       E0128     NAR           CFFJX(CNF)               148362605
+SUSAP KSFOK2CCFFJZ K20    A     N37323699W122164776                       E0128     NAR           CFFJZ(CNF)               148372605
+SUSAP KSFOK2CCIITY K20    W     N37315922W122085824                       E0128     NAR           CIITY                    148382605
+SUSAP KSFOK2CCOGGR K20    W     N37490833W121583412                       E0128     NAR           COGGR                    148392605
+SUSAP KSFOK2CCOSMC K20    W     N37493382W122001764                       E0128     NAR           COSMC                    148402605
+SUSAP KSFOK2CDIVEC K20    C     N37255838W121560603                       E0127     NAR           DIVEC                    148412605
+SUSAP KSFOK2CDONNG K20    W     N37351218W122150504                       E0128     NAR           DONNG                    148422605
+SUSAP KSFOK2CDOTNE K20    W     N37430718W122365136                       E0129     NAR           DOTNE                    148432605
+SUSAP KSFOK2CDUMBA K20    C     N37301266W122054613                       E0128     NAR           DUMBA                    148442605
+SUSAP KSFOK2CDUYET K20    C     N37340264W122151054                       E0128     NAR           DUYET                    148452605
+SUSAP KSFOK2CDYAMD K20    W     N37415698W120241594                       E0125     NAR           DYAMD                    148462605
+SUSAP KSFOK2CEDDYY K20    W     N37222965W122070750                       E0127     NAR           EDDYY                    148472605
+SUSAP KSFOK2CEPICK K20    W     N36570296W121570962                       E0126     NAR           EPICK                    148482605
+SUSAP KSFOK2CESUME K20    W     N37444992W122172549                       E0128     NAR           ESUME                    148492605
+SUSAP KSFOK2CFABLA K20    W     N37355063W122190742                       E0128     NAR           FABLA                    148502605
+SUSAP KSFOK2CFAITH K20    C     N37240438W121514284                       E0127     NAR           FAITH                    148512605
+SUSAP KSFOK2CFLOWZ K20    W     N37353307W121155310                       E0126     NAR           FLOWZ                    148522605
+SUSAP KSFOK2CFOLET K20    W     N37162921W122044546                       E0127     NAR           FOLET                    148532605
+SUSAP KSFOK2CFRELY K20    W     N37303619W121474317                       E0127     NAR           FRELY                    148542605
+SUSAP KSFOK2CFRIGG K20    W     N37275583W121152624                       E0126     NAR           FRIGG                    148552605
+SUSAP KSFOK2CGALOO K20    W     N37435213W122195238                       E0128     NAR           GALOO                    148562605
+SUSAP KSFOK2CGIRRR K20    W     N37295856W122013805                       E0128     NAR           GIRRR                    148572504
+SUSAP KSFOK2CGNNRR K20    W     N37402908W122301218                       E0129     NAR           GNNRR                    148582605
+SUSAP KSFOK2CGOWCH K20    R     N38335891W122430847                       E0131     NAR           GOWCH                    148592605
+SUSAP KSFOK2CGROAN K20    C     N37352515W121170628                       E0126     NAR           GROAN                    148602605
+SUSAP KSFOK2CGUTTS K20    W     N37324784W122092138                       E0128     NAR           GUTTS                    148612605
+SUSAP KSFOK2CHEFLY K20    W     N37405780W121132962                       E0127     NAR           HEFLY                    148622504
+SUSAP KSFOK2CHEMAN K20    C     N37320186W122102400                       E0128     NAR           HEMAN                    148632605
+SUSAP KSFOK2CHITOD K20    W     N37515099W122124463                       E0129     NAR           HITOD                    148642605
+SUSAP KSFOK2CHYPEE K20    W     N37524888W122040294                       E0128     NAR           HYPEE                    148652605
+SUSAP KSFOK2CIGUKE K20    W     N37341200W122153277                       E0128     NAR           IGUKE                    148662605
+SUSAP KSFOK2CILUDY K20    W     N37434696W122362884                       E0129     NAR           ILUDY                    148672605
+SUSAP KSFOK2CINYOE K20    C     N37534424W118455397                       E0122     NAR           INYOE                    148682605
+SUSAP KSFOK2CJONNE K20    W     N38372231W122530396                       E0131     NAR           JONNE                    148692605
+SUSAP KSFOK2CJOSUF K20    W     N37353166W122170798                       E0128     NAR           JOSUF                    148702605
+SUSAP KSFOK2CJULOS K20    W     N37401565W122295996                       E0129     NAR           JULOS                    148712605
+SUSAP KSFOK2CKRLOS K20    W     N37481616W122314242                       E0129     NAR           KRLOS                    148722605
+SUSAP KSFOK2CKYLLA K20    R     N37493388W119220550                       E0123     NAR           KYLLA                    148732605
+SUSAP KSFOK2CKYNNG K20    W     N37405736W122312550                       E0129     NAR           KYNNG                    148742605
+SUSAP KSFOK2CLAANE K20    W     N37393234W120445061                       E0126     NAR           LAANE                    148752605
+SUSAP KSFOK2CLEEFF K20    R     N37363119W121072650                       E0126     NAR           LEEFF                    148762605
+SUSAP KSFOK2CLEGGS K20    W     N39201185W121054475                       E0130     NAR           LEGGS                    148772605
+SUSAP KSFOK2CLETHH K20    R     N38371743W123084051                       E0132     NAR           LETHH                    148782605
+SUSAP KSFOK2CLLVII K20    W     N37420155W121464499                       E0128     NAR           LLVII                    148792504
+SUSAP KSFOK2CLOZIT K20    W     N37535757W122402350                       E0129     NAR           LOZIT                    148802605
+SUSAP KSFOK2CMAAYS K20    W     N37290167W122085217                       E0128     NAR           MAAYS                    148812605
+SUSAP KSFOK2CMDBAY K20    W     N37410519W122181298                       E0128     NAR           MDBAY                    148822605
+SUSAP KSFOK2CMEHTA K20    C     N37274209W121594749                       E0127     NAR           MEHTA                    148832605
+SUSAP KSFOK2CMENLO K20    C     N37274927W122091317                       E0128     NAR           MENLO                    148842605
+SUSAP KSFOK2CMLBEC K20    W     N38522918W122573236                       E0132     NAR           MLBEC                    148852605
+SUSAP KSFOK2CMRRLO K20    W     N38535117W122344164                       E0131     NAR           MRRLO                    148862605
+SUSAP KSFOK2CMSCAT K20    W     N38372553W122392022                       E0131     NAR           MSCAT                    148872605
+SUSAP KSFOK2CMVRKK K20    W     N37441310W122271602                       E0129     NAR           MVRKK                    148882605
+SUSAP KSFOK2CNEPIC K20    R     N37350922W122174878                       E0128     NAR           NEPIC                    148892605
+SUSAP KSFOK2CNORMM K20    R     N37431275W122364742                       E0129     NAR           NORMM                    148902605
+SUSAP KSFOK2CNRRLI K20    W     N36294416W121415784                       E0125     NAR           NRRLI                    148912605
+SUSAP KSFOK2COLYMM K20    C     N37425770W122402168                       E0129     NAR           OLYMM                    148922605
+SUSAP KSFOK2CORYAN K20    W     N37361772W122201180                       E0128     NAR           ORYAN                    148932605
+SUSAP KSFOK2CPDROW K20    W     N37383704W122431946                       E0129     NAR           PDROW                    148942605
+SUSAP KSFOK2CPLLAR K20    W     N37301579W122430360                       E0129     NAR           PLLAR                    148952605
+SUSAP KSFOK2CPONKE K20    C     N37273174W121594579                       E0127     NAR           PONKE                    148962605
+SUSAP KSFOK2CPRTLA K20    W     N37231440W122130934                       E0128     NAR           PRTLA                    148972605
+SUSAP KSFOK2CPYLLE K20    W     N38323177W122262593                       E0130     NAR           PYLLE                    148982605
+SUSAP KSFOK2CQUINN K20    W     N38305484W123075735                       E0131     NAR           QUINN                    148992605
+SUSAP KSFOK2CROGGE K20    C     N37423061W122184758                       E0128     NAR           ROGGE                    149002605
+SUSAP KSFOK2CROKME K20    C     N37303813W122070579                       E0128     NAR           ROKME                    149012605
+SUSAP KSFOK2CSAHEY K20    W     N37340642W122144040                       E0128     NAR           SAHEY                    149022605
+SUSAP KSFOK2CSENZY K20    W     N37395940W122290660                       E0129     NAR           SENZY                    149032605
+SUSAP KSFOK2CSEPDY K20    W     N37405543W122210344                       E0128     NAR           SEPDY                    149042605
+SUSAP KSFOK2CSERFR K20    W     N36040590W121215279                       E0124     NAR           SERFR                    149052504
+SUSAP KSFOK2CSHAKE K20    C     N37451454W122165852                       E0128     NAR           SHAKE                    149062605
+SUSAP KSFOK2CSIDBY K20    W     N37270256W122084109                       E0128     NAR           SIDBY                    149072605
+SUSAP KSFOK2CSIPLY K20    R     N37350720W122140060                       E0128     NAR           SIPLY                    149082605
+SUSAP KSFOK2CSKUNK K20    C     N37002734W122015962                       E0127     NAR           SKUNK                    149092504
+SUSAP KSFOK2CSNTNA K20    W     N37501603W122260326                       E0129     NAR           SNTNA                    149102605
+SUSAP KSFOK2CSOOIE K20    W     N37254286W121362750                       E0127     NAR           SOOIE                    149112605
+SUSAP KSFOK2CSSTIK K20    W     N37404204W122214197                       E0128     NAR           SSTIK                    149122605
+SUSAP KSFOK2CTHEEZ K20    W     N37300669W122252711                       E0128     NAR           THEEZ                    149132605
+SUSAP KSFOK2CTROSE K20    C     N37415698W120241520                       E0125     NAR           TROSE                    149142605
+SUSAP KSFOK2CTRUKN K20    W     N37430321W122125252                       E0128     NAR           TRUKN                    149152605
+SUSAP KSFOK2CTUZCU K20    W     N37374231W122233702                       E0128     NAR           TUZCU                    149162605
+SUSAP KSFOK2CTYDYE K20    W     N37412155W122160820                       E0128     NAR           TYDYE                    149172605
+SUSAP KSFOK2CUPEND K20    C     N38015514W122054944                       E0129     NAR           UPEND                    149182605
+SUSAP KSFOK2CURRSA K20    W     N37361120W122201623                       E0128     NAR           URRSA                    149192605
+SUSAP KSFOK2CVIKYU K20    C     N37424864W122354634                       E0129     NAR           VIKYU                    149202605
+SUSAP KSFOK2CWAMMY K20    W     N37322783W122432660                       E0129     NAR           WAMMY                    149212605
+SUSAP KSFOK2CWESLA K20    C     N37395174W122284905                       E0129     NAR           WESLA                    149222605
+SUSAP KSFOK2CWETOR K20    C     N37290499W122032571                       E0128     NAR           WETOR                    149232504
+SUSAP KSFOK2CWIBNI K20    W     N37310019W122015291                       E0128     NAR           WIBNI                    149242605
+SUSAP KSFOK2CWPOUT K20    W     N37071015W122173387                       E0127     NAR           WPOUT                    149252605
+SUSAP KSFOK2CWWAVS K20    W     N36442951W121533924                       E0126     NAR           WWAVS                    149262605
+SUSAP KSFOK2CXATTU K20    W     N37403016W122293164                       E0129     NAR           XATTU                    149272605
+SUSAP KSFOK2CZILED K20    W     N37294425W121572956                       E0127     NAR           ZILED                    149282605
+SUSAP KSFOK2FH28RY AARCHI 010ARCHIK2PC0E  A    IF                                   07000     18000                 A FS   153471810
+SUSAP KSFOK2FH28RY AARCHI 020WIBNIK2PC0E    010TF                                 + 04900                           A FS   153481505
+SUSAP KSFOK2FH28RY AARCHI 030GUTTSK2PC0EE B 010TF                                 + 03400                           A FS   153491505
+SUSAP KSFOK2FH28RY AEDDYY 010EDDYYK2PC0E  A    IF                                   06000     18000240              A-FS   153501804
+SUSAP KSFOK2FH28RY AEDDYY 020SIDBYK2PC0E    010TF                                 + 04000                           A FS   153511804
+SUSAP KSFOK2FH28RY AEDDYY 030GUTTSK2PC0EE B 010TF                                 + 03400                           A FS   153521804
+SUSAP KSFOK2FH28RY ASIDBY 010SIDBYK2PC0E  A    IF                                             18000                 A FS   153531810
+SUSAP KSFOK2FH28RY ASIDBY 020GUTTSK2PC0EE B 010TF                                 + 03400                           A FS   153541810
+SUSAP KSFOK2FH28RY H      010GUTTSK2PC0E  I    IF                                 + 03400     18000                 A FS   153551505
+SUSAP KSFOK2FH28RY H      020DONNGK2PC1E  F 010TF                                 + 01800                 RW28R K2PGA FS   153561310
+SUSAP KSFOK2FH28RY H      020DONNGK2PC2W                                                A031A011                      FS   153571810
+SUSAP KSFOK2FH28RY H      021JOSUFK2PC0E R L031RF       0029202839    25080017                        -300CFFJZ K2PCA FS   153581804
+SUSAP KSFOK2FH28RY H      022FABLAK2PC0E R R031RF       0028302508    28380016                        -300CFFJX K2PCA FS   153591804
+SUSAP KSFOK2FH28RY H      030RW28RK2PG0GY M 031TF                                   00068             -300          A FS   153601307
+SUSAP KSFOK2FH28RY H      040VIKYUK2PC0EYM  010TF                                 + 03000                           A FS   153611310
+SUSAP KSFOK2FH28RY H      050VIKYUK2PC0EE  R   HM                     28370040    + 03000                           A FS   153621505
+SUSAP KSFOK2FI28L  AARCHI 010ARCHIK2PC0E  A    IF                                   07000     18000                 0 PS   153711812
+SUSAP KSFOK2FI28L  AARCHI 020PONKEK2PC0E    010TF                                 + 06000                           0 PS   153721804
+SUSAP KSFOK2FI28L  AARCHI 030WETORK2PC0E       TF                                 + 05000                           0 PS   153731503
+SUSAP KSFOK2FI28L  AARCHI 040ROKMEK2PC0E       TF                                 + 04000                           0 PS   153741503
+SUSAP KSFOK2FI28L  AARCHI 050HEMANK2PC0EE B    CF ISFOK2      1038012028380030PI  + 03100                           0 PS   153751812
+SUSAP KSFOK2FI28L  AEDDYY 010EDDYYK2PC0E  A    IF                                   06000     18000240              0-PS   153761804
+SUSAP KSFOK2FI28L  AEDDYY 020SIDBYK2PC0E    010TF                                 + 04000                           0 PS   153771804
+SUSAP KSFOK2FI28L  AEDDYY 030HEMANK2PC0EE B 010TF ISFOK2      10380120        PI  + 03100                           0 PS   153781812
+SUSAP KSFOK2FI28L  AFAITH 010FAITHK2PC0E  A    IF                                             18000                 0 DS   153791310
+SUSAP KSFOK2FI28L  AFAITH 020DIVECK2PC0E       TF                                 + 07000                           0 DS   153801310
+SUSAP KSFOK2FI28L  AFAITH 030PONKEK2PC0E       TF                                 + 06000                           0 DS   153811310
+SUSAP KSFOK2FI28L  AFAITH 040WETORK2PC0E       TF                                 + 05000                           0 DS   153821310
+SUSAP KSFOK2FI28L  AFAITH 050ROKMEK2PC0E       TF                                 + 04000                           0 DS   153831310
+SUSAP KSFOK2FI28L  AFAITH 060HEMANK2PC0EE B    CF ISFOK2      1038012028380030PI  + 03100                           0 DS   153841310
+SUSAP KSFOK2FI28L  ASIDBY 010SIDBYK2PC0E  A    IF                                             18000                 0 PS   153851812
+SUSAP KSFOK2FI28L  ASIDBY 020HEMANK2PC0EE B 010TF ISFOK2      10380120        PI  + 03100                           0 PS   153861812
+SUSAP KSFOK2FI28L  I      010HEMANK2PC0E  I    IF ISFOK2      10380120        PI  J 031000180018000                 0 DS   153871310
+SUSAP KSFOK2FI28L  I      020DUYETK2PC0E  F    CF ISFOK2      1038007728400043PI  H 0180001800            SFO   K2D 0 DS   153882107
+SUSAP KSFOK2FI28L  I      030RW28LK2PG0GY M    CF ISFOK2      1038001928400057PI    00065             -285          0 DS   153891503
+SUSAP KSFOK2FI28L  I      040OLYMMK2PC0EYM     CF SFO K2      2752015427520162D   + 04000                           0 DS   153901804
+SUSAP KSFOK2FI28L  I      050OLYMMK2PC0EE  L   HM                     2752T010    + 04000                           0 DS   153911310

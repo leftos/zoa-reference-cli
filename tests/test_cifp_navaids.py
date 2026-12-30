@@ -7,7 +7,11 @@ columns, so the same primary-record parse handles both.
 
 from __future__ import annotations
 
+import pytest
+
 from zoa_ref.cifp import get_navaids, Navaid
+
+pytestmark = pytest.mark.usefixtures("ksfo_cifp")
 
 
 def test_osi_vor_resolves():
@@ -41,5 +45,4 @@ def test_navaid_table_distinguishes_vhf_from_ndb():
 
 def test_navaid_table_non_empty():
     navaids = get_navaids()
-    # FAA CIFP has thousands of navaids in CONUS
-    assert len(navaids) > 100
+    assert set(navaids) == {"AA", "OSI", "SFO"}

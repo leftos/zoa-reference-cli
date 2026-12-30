@@ -22,7 +22,7 @@ dev = [
 ]
 
 [project.scripts]
-zoa = "zoa_ref.cli:main"
+zoa = "zoa_ref.handover:main"
 
 [build-system]
 requires = ["setuptools>=61.0"]

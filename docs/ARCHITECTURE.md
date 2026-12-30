@@ -1,6 +1,6 @@
 # zoa-reference-cli — architecture
 
-A Python CLI (`zoa`) for quick lookups against ZOA's Reference Tool (charts, routes, ATIS, ICAO codes, SOPs) plus FAA CIFP and NASR data (procedures, navaids, airways). One package, `src/zoa_ref/`, in four layers: entry points (`cli.py`, `interactive.py`), shared command implementations (`commands.py`, `display.py`), feature modules (charts, procedures, routes, approaches, and so on) and a data layer (`cifp.py`, `nasr.py`, `cache.py`, `config.py`).
+A Python CLI (`zoa`) for quick lookups against ZOA's Reference Tool (charts, routes, ATIS, ICAO codes, SOPs) plus FAA CIFP and NASR data (procedures, navaids, airways). One package, `src/zoa_ref/`, in four layers: entry points (`handover.py`, `cli.py`, `interactive.py`), shared command implementations (`commands.py`, `display.py`), feature modules (charts, procedures, routes, approaches, and so on) and a data layer (`cifp.py`, `nasr.py`, `cache.py`, `config.py`).
 
 The rule that shapes it: command logic lives once in `commands.py`, and both the Click CLI and the interactive loop call it, so the two front ends stay at parity. `cache.py` and `config.py` sit at the bottom and are AIRAC-cycle aware (28-day cycles); the data modules download once per cycle and cache under `~/.zoa-ref/`.
 
@@ -22,6 +22,7 @@ The rule that shapes it: command logic lives once in `commands.py`, and both the
 | Change browser handling or the hotkey | `src/zoa_ref/browser.py` → `src/zoa_ref/playwright_bootstrap.py` → `src/zoa_ref/hotkey.py` → `src/zoa_ref/cli_utils.py` (`open_in_browser`) | none |
 | Change interactive tab completion | `src/zoa_ref/autocomplete.py` (`ZoaCompleter`) → `src/zoa_ref/completers.py` → `tests/test_completion_after_failure.py` | none |
 | Change constants, URLs or cache paths | `src/zoa_ref/config.py` | none |
+| Change how a downloaded version is started | `src/zoa_ref/handover.py` → `build_exe.py` (the generated entry script and `--hidden-import=zoa_ref.cli`) → `pyproject.toml` (`[project.scripts]`) → `tests/test_handover.py` → `tests/test_build_exe.py` | [`plans/auto-update-invariants.md`](plans/auto-update-invariants.md) |
 | Change the standalone build or release | `build_exe.py` → `.github/workflows/release.yml` → `src/zoa_ref/playwright_bootstrap.py` | none |
 | Change the checkout install or `run.py` | `install.py` (`ensure_installed`, `choose_bin_dir`, `offer_aliases`) → `run.py` → `tests/test_install.py` | [`../README.md`](../README.md) (From a checkout) |
 
@@ -29,7 +30,9 @@ The rule that shapes it: command logic lives once in `commands.py`, and both the
 
 Modules are flat in `src/zoa_ref/`; the import graph below was read from the `from zoa_ref.X import` and `from .X import` statements.
 
-- **Entry points** (`cli.py`, `interactive.py`): `cli.py` holds the Click group (`main`, with `ImplicitChartGroup` from `cli_utils.py` so `zoa OAK CNDEL5` becomes a chart lookup) and one command per feature. `interactive.py` holds the prompt loop, `_handle_*_interactive` handlers and the `INTERACTIVE_COMMANDS` prefix registry. Both delegate to `commands.py`. `interactive.py` imports `main` from `cli.py` inside each handler, and `cli.py` imports `interactive` at module level.
+- **Entry points** (`handover.py`, `cli.py`, `interactive.py`): the installed program starts in `handover.py` (`main`), which uses the standard library only and imports `zoa_ref.cli` inside a function. It starts a downloaded version as a child process and passes its exit code on, and in every doubt runs the installed command in its own process.
+
+  `cli.py` holds the Click group (`main`, with `ImplicitChartGroup` from `cli_utils.py` so `zoa OAK CNDEL5` becomes a chart lookup) and one command per feature. `interactive.py` holds the prompt loop, `_handle_*_interactive` handlers and the `INTERACTIVE_COMMANDS` prefix registry. Both delegate to `commands.py`. `interactive.py` imports `main` from `cli.py` inside each handler, and `cli.py` imports `interactive` at module level.
 - **Shared commands and output** (`commands.py`, `display.py`): `commands.py` owns the `do_*` implementations for both front ends and imports nearly every feature module. `display.py` formats every result type and imports the feature modules for their types only.
 - **CLI support** (`cli_utils.py`, `input.py`, `autocomplete.py`, `completers.py`): help text (`COMMAND_HELP`), `InteractiveContext`, browser preference, prompt session and history, tab completion. `autocomplete.py` and `completers.py` reach into `commands.py`, `charts.py`, `procedures.py`, `navaids.py`, `nasr.py`, `atis.py` and `cache.py`.
 - **Feature modules** (`charts.py`, `procedures.py`, `routes.py`, `atis.py`, `metar.py`, `icao.py`, `positions.py`, `scratchpads.py`, `frequency.py`, `descent.py`, `distance.py`, `mea.py`, `mea_fixes.py`, `mea_route.py`, `approaches.py`, `airways.py`, `fuzzy.py`): one lookup each. `charts.py` uses the charts API and `pypdf`; `procedures.py` extracts SOP PDF text. `approaches.py` reads both `charts.py` and `cifp.py`; `charts.py` in turn imports `approaches.py`, `cifp.py`, `fuzzy.py` and `navaids.py`.
@@ -45,6 +48,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - **Unknown first argument means a chart query.** `ImplicitChartGroup.parse_args` in `cli_utils.py` rewrites any first argument that is not a registered command into `chart <args>` (and `OAK sop` into `sop OAK`), so a mistyped command runs a chart lookup instead of erroring.
 - **Charts-API code renames.** The FAA renamed the arrival chart code `STAR` to `STR`; `charts.py` maps it back at the API boundary (`tests/test_charts_chart_code.py` covers it). `approaches.py` takes STARs from CIFP and uses the charts API only for approach charts, so a STAR code rename can't reach it; its `chart_code == "IAP"` filter still could.
 - **CIFP fixed-column offsets.** `cifp.py` decodes 132-column ARINC 424 records by position; `tests/conftest.py` `make_cifp_line` builds test records column by column, and `tests/test_conftest_fixture.py` checks that fields land in the expected columns. A column change in the parser needs the fixture to agree.
+- **A release is published only after the tests pass.** `.github/workflows/release.yml` runs the suite on Windows, Linux and macOS through `test.yml`, which also runs on pull requests, then builds, then publishes. Concurrency is set per job: a newer push cancels older tests and builds, never a publish, which deletes the `latest` release before creating it again. The build passes its commit to `build_exe.py` in `ZOA_BUILD_COMMIT`, and the bundle carries it in `BUILD_COMMIT` beside the executable.
 - **AIRAC cycle drives every download cache.** `nasr.py` and `cifp.py` key their downloads on `get_current_airac_cycle()` from `cache.py`; `tests/test_airac.py` pins the cycle computation (UTC date).
 - **`lru_cache` keeps a failed load for the session.** A loader behind it that answers a failure with an empty result serves that result until the process exits, unless it says otherwise.
 
@@ -57,6 +61,10 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - **Opened PDFs go through a stable link.** `commands.py` writes each processed chart or SOP PDF to `processed/<AIRAC>/` and opens it through `processed/current/<name>.pdf` (`link_stable_pdf` in `cache.py`, called via `_stable_path`), so its `file://` URL and browser history survive a cycle change. A new open path that skips `_stable_path` gets a URL that changes every cycle.
 - **The prompt runs on its own thread.** Playwright's sync API holds an event loop on the main thread, so `prompt_with_history` (`input.py`) runs prompt_toolkit on another. Completers and key bindings run there too and must not call Playwright. Playwright also learns of a closed tab or browser only during a call, so `_read_command` (`interactive.py`) calls `deliver_events` after each line.
 - **Import cycle between `cli.py` and `interactive.py`.** Handlers in `interactive.py` import `main` from `cli.py` lazily inside each function, because `cli.py` imports `interactive_mode` at module level; a module-level import back would be circular.
+- **The installed copy of `handover.py` can never be updated by the app.** Its files under `~/.zoa-ref/versions/` (`pointer.json`, `bad/`, `run/`, the version folders and their `BUILD_COMMIT`), its variables `ZOA_REF_HANDOVER` and `ZOA_REF_START_MARKER` and its exit codes 75 and 76 are permanent.
+
+  A change must still work with every launcher already shipped, since a new download is started by an old one.
+- **`handover.py` runs before every command.** Importing anything heavy, or anything from the package, at its top slows every start. It imports `zoa_ref.cli` inside a function, so PyInstaller needs `build_exe.py`'s `--hidden-import=zoa_ref.cli`.
 - **`install.py` runs before any dependency exists.** It and `run.py` use the standard library only and never import `zoa_ref`; the install stamp lives in `~/.zoa-ref/install-stamp.json` and hashes `src/`, `pyproject.toml` and `uv.lock`, so a new input to the build (a file outside `src/`) also needs adding to `source_hash`.
 
   `uv tool install` ignores `uv.lock`, so `install.py` exports it to `~/.zoa-ref/install-constraints.txt` and passes that as `--constraints`; without it the installed `zoa` runs newer dependencies than the tests.
@@ -65,6 +73,8 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 ## Test locations
 
 `pytest` with `testpaths = ["tests"]` and `test_*.py` files (`pyproject.toml`). New tests go in `tests/` as `test_<area>.py`.
+
+No test may download: an autouse fixture in `tests/conftest.py` fails one that tries, so the suite gives the same result on a fresh CI runner as on a machine with a filled cache. The `ksfo_cifp` fixture serves real KSFO records from `tests/data/cifp_ksfo.txt`, and `bearing_points` serves two fixed points.
 
 - `tests/test_cifp_*.py`: the CIFP parser in `src/zoa_ref/cifp.py` (altitude, continuation records, fix role, fly-over, geometry, missed approach, navaids, RF arcs, route type, terminators, waypoints), built from `make_cifp_line` in `tests/conftest.py`.
 - `tests/test_cifp_command.py`: the `cifp` command end to end, typed with spaces, dots and transitions, and its header line.
@@ -91,6 +101,8 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - `tests/test_shared_page.py`: that every lookup in `commands.py` closes the page it opened on the shared browser session, also when the fetch fails.
 - `tests/test_atis_command.py`: which ATIS fetch `atis all` and `atis <airport>` make, from both front ends.
 - `tests/test_terminal_escapes.py`: that the console title and terminal reset codes (`cli_utils.py`) go only to a terminal.
+- `tests/test_build_exe.py`: the commit `build_exe.py` records in a build's `BUILD_COMMIT` file, and that its entry script starts in `handover.py` after `freeze_support()`.
+- `tests/test_handover.py`: the hand-over in `handover.py`: which pointer and identity are accepted, what the child gets, fallback and bad marks, signals, restarts and privilege checks. A script run by the test's Python stands in for the downloaded version.
 - `tests/test_install.py`: the root `install.py` (bin dir choice, source hash and install stamp, alias block upsert, the lock export and the `uv tool install` call), loaded by file path since it is not in the package.
 - `tests/test_prompt_beside_browser.py`: the interactive prompt beside Playwright: what a line, Ctrl+C, a signal and an error give back, and that a closed, killed or hung browser is noticed without holding a command.
 - `tests/test_playwright_bootstrap.py`: when the downloaded Chromium counts as complete (`playwright_bootstrap.py`), and that only a browser session or interactive startup asks for it. Nothing is downloaded.
@@ -103,6 +115,7 @@ Stated rule (`CLAUDE.md`): both the CLI and interactive mode use the shared `do_
 - [`GLOSSARY.md`](GLOSSARY.md): project-specific terms.
 - [`mea-altitudes.md`](mea-altitudes.md): what `zoa mea` prints and how it reads the FAA's airway records.
 - [`plans/MAIN.md`](plans/MAIN.md): the plan index.
+- [`plans/auto-update-invariants.md`](plans/auto-update-invariants.md): what auto-update must always hold, including the on-disk and environment protocol of the hand-over.
 - [`plans/nct-route-lookup.md`](plans/nct-route-lookup.md): design for the NCT entry and exit route lookup.
 - [`plans/archive/cifp-parser-drift-from-yaat.md`](plans/archive/cifp-parser-drift-from-yaat.md): CIFP parser parity review against YAAT, with the resolution log.
 - [`../CLAUDE.md`](../CLAUDE.md): overview, install and test commands, and the parity and checkout-install rules.

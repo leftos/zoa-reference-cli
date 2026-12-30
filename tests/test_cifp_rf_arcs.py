@@ -8,6 +8,8 @@ ARINC 424 RF arcs encode:
 
 from __future__ import annotations
 
+import pytest
+
 from tests.conftest import make_cifp_line
 from zoa_ref.cifp import get_procedure_detail, parse_procedure_leg
 
@@ -38,6 +40,7 @@ def test_blank_radius_yields_none():
     assert leg.center_fix == ""
 
 
+@pytest.mark.usefixtures("ksfo_cifp")
 def test_sfo_rnav_rnp_28r_y_resolves_arc_center_coords():
     """KSFO RNAV RNP Y 28R has RF transitions with center fixes CFFJZ/CFFJX.
 
@@ -45,9 +48,6 @@ def test_sfo_rnav_rnp_28r_y_resolves_arc_center_coords():
     the airport's subsection-C terminal waypoints.
     """
     detail = get_procedure_detail("SFO", "RNAV Y 28R")
-    if detail is None:
-        # Fall back to alternate name forms; AIRAC may shift the variant
-        detail = get_procedure_detail("SFO", "RNAV 28R Y")
     assert detail is not None
     # Walk all legs (transitions + common) looking for RF
     rf_legs = []

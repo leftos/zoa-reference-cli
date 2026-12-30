@@ -8,9 +8,12 @@ the MAP belong to the missed-approach segment, not the inbound approach.
 
 from __future__ import annotations
 
+import pytest
+
 from zoa_ref.cifp import get_procedure_detail
 
 
+@pytest.mark.usefixtures("ksfo_cifp")
 def test_sfo_ils_28l_missed_approach_legs_split_out():
     """SFO ILS 28L: RW28L is the MAP, OLYMM CF/HM are missed approach."""
     detail = get_procedure_detail("SFO", "ILS 28L")
